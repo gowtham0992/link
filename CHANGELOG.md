@@ -119,6 +119,10 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **`lnk setup` from a pip install printed a Python error and skipped the
+  recall model.** It started the model download as `python link.py`, a file
+  a pip install does not have ("can't open file …/site-packages/link.py").
+  It now runs the installed module. Homebrew installs were not affected.
 - **Next-step hints named a command an installed user does not have.**
   `lnk memory-audit`, the session brief's capture line and `verify-mcp`
   printed `python3 link.py ...`, which only works inside a checkout. They

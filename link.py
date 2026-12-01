@@ -2742,6 +2742,17 @@ def dedup_captures(
     return 0
 
 
+def _cli_invocation(python: str, root: Path | None = None) -> list[str]:
+    """How another Python runs this CLI: the script in a checkout or Homebrew, the module in a pip install.
+
+    pip installs this file as the `link_cli` module, with no link.py beside
+    it, so `python ROOT/link.py` failed there ("can't open file") and lnk
+    setup skipped the recall model with a Python error on screen.
+    """
+    script = (root or ROOT) / "link.py"
+    return [python, str(script)] if script.is_file() else [python, "-m", "link_cli"]
+
+
 def _shell_words_for_target(command: str, target: Path, *flags: str) -> str:
     return _core_display_command(["link", command, str(target), *flags])
 
@@ -3436,7 +3447,7 @@ def semantic(
                 if not json_output:
                     _print_text(f"  {note}")
             if outcome.get("ready"):
-                rerun = [str(outcome["python"]), str(ROOT / "link.py"), "semantic", str(root), "--setup"]
+                rerun = [*_cli_invocation(str(outcome["python"])), "semantic", str(root), "--setup"]
                 if nli:
                     rerun.append("--nli")
                 if json_output:
@@ -4910,7 +4921,7 @@ def setup(
                                 _print_text(f"  {note}")
                         if outcome.get("ready"):
                             subprocess.run(
-                                [str(outcome["python"]), str(ROOT / "link.py"),
+                                [*_cli_invocation(str(outcome["python"])),
                                  "semantic", str(_resolve_link_root(target)), "--setup"],
                                 check=False, stdin=subprocess.DEVNULL,
                             )

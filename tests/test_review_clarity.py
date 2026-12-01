@@ -116,6 +116,16 @@ class ReviewClarityTests(unittest.TestCase):
         self.assertIn("Nothing matching was active on 2020-01-01", text)
         self.assertNotIn("Try different words", text)
 
+    def test_a_pip_install_runs_the_cli_as_a_module(self):
+        sys.path.insert(0, str(ROOT))
+        import link as cli
+
+        checkout = cli._cli_invocation("py")
+        self.assertEqual(checkout, ["py", str(ROOT / "link.py")])
+        pip_root = Path(self.temp.name) / "site-packages"
+        pip_root.mkdir()
+        self.assertEqual(cli._cli_invocation("py", pip_root), ["py", "-m", "link_cli"])
+
     def test_next_steps_name_a_command_that_exists_for_an_installed_user(self):
         self.link("remember", "I prefer tabs", str(self.target), "--type", "preference")
         for command in ("memory-audit", "brief"):
