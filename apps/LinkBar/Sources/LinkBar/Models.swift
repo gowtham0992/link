@@ -36,6 +36,15 @@ struct InboxItem: Decodable, Identifiable {
 struct CaptureInbox: Decodable {
     let count: Int
     let captures: [CaptureItem]
+
+    /// Proposals still waiting for accept or dismiss, across every capture.
+    /// A capture listed without its proposals (an older CLI) counts as one.
+    var decisionCount: Int {
+        captures.reduce(0) { total, capture in
+            guard let proposals = capture.proposals else { return total + 1 }
+            return total + proposals.filter { $0.saved != true }.count
+        }
+    }
 }
 
 struct ProposalPreview: Decodable {

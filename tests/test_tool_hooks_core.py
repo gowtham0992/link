@@ -197,6 +197,8 @@ class RuleTests(_Store):
         for event in (
             {"tool_name": "Bash", "tool_input": {"command": "lnk enforce never-force-push-to-main --clear"}},
             {"tool_name": "Bash", "tool_input": {"command": "python3 ~/link/link.py review-memory x"}},
+            # Accepting a capture is the person's review, so an agent is asked too.
+            {"tool_name": "Bash", "tool_input": {"command": "lnk accept-capture raw/memory-captures/a.md ~/link --all"}},
             {"tool_name": "Edit", "tool_input": {"file_path": str(self.wiki / "memories" / "x.md")}},
         ):
             with self.subTest(event=event):

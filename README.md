@@ -7,8 +7,10 @@
 <h2 align="center">Local memory for AI agents.</h2>
 
 <p align="center">
-  Link gives Codex, Claude, Cursor, Kiro, VS Code, Copilot, Antigravity, and
-  other local agents the same source-backed memory, stored locally as Markdown.
+  Claude Code, Codex, Cursor, Kiro, Copilot, Antigravity and other agents share
+  one memory, and nothing is saved until you approve it. It is plain Markdown on
+  your machine, your "never do X" rules are checked before an agent acts, and a
+  menu bar app shows what is waiting for you.
 </p>
 
 <p align="center">

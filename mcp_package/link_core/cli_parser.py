@@ -375,6 +375,7 @@ def build_cli_parser(
     accept_capture_cmd.add_argument("--project", default=None, help="project key for accepted project memory")
     accept_capture_cmd.add_argument("--allow-duplicate", action="store_true", help="create a new memory even if a strong duplicate exists")
     accept_capture_cmd.add_argument("--allow-conflict", action="store_true", help="create a memory even if it may conflict with an active memory")
+    accept_capture_cmd.add_argument("--keep-pending", action="store_true", help="save the memory but leave it waiting for review-memory (accepting otherwise counts as your review)")
     accept_capture_cmd.add_argument("--json", action="store_true", help="print machine-readable acceptance details")
 
     redact_capture_cmd = sub.add_parser("redact-capture", help="redact secret-looking values from a raw session capture")
@@ -984,6 +985,7 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
             allow_duplicate=args.allow_duplicate,
             allow_conflict=args.allow_conflict,
             accept_all=args.accept_all,
+            keep_pending=bool(getattr(args, "keep_pending", False)),
             json_output=args.json,
         )
     if command == "redact-capture":

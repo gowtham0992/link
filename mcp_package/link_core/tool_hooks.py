@@ -255,7 +255,7 @@ def _path_matches(pattern: str, file_path: str, repo_root: Path | None, base: Pa
 # rule active, an agent running them from the shell is asking the person.
 # Link's commands that turn rules on or off, or let a held call through.
 GOVERNANCE_COMMANDS = {
-    "review-memory", "enforce", "archive-memory", "forget-memory", "update-memory", "restore-backup", "approve",
+    "review-memory", "accept-capture", "enforce", "archive-memory", "forget-memory", "update-memory", "restore-backup", "approve",
 }
 # Every way Link's CLI is started: the launcher, the script (checkout or
 # workspace copy), the pip module, the package name pipx and uv know.

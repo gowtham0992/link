@@ -2384,11 +2384,12 @@ def _clear_capture_if_handled(root: Path, wiki_dir: Path, capture_path: object, 
 
 def _accept_capture_all(
     target: Path, root: Path, wiki_dir: Path, capture: str,
-    *, project: str | None, json_output: bool,
+    *, project: str | None, json_output: bool, keep_pending: bool = False,
 ) -> int:
-    """Accept every proposal in one capture; duplicates and conflicts are
-    skipped and reported, never forced. The review gate stays - this is a
-    faster hand, not a bypass."""
+    """Accept every proposal in one capture; duplicates, conflicts and
+    injection-shaped proposals are skipped and reported, never forced.
+    Accepting is the person's review: each saved memory is marked reviewed
+    unless they asked to keep it pending."""
     try:
         selection = _core_capture_proposal_selection(
             root, capture, index=1, project=project,
@@ -2445,6 +2446,8 @@ def _accept_capture_all(
         if result.get("created"):
             created.append(str(result.get("name")))
             _core_record_memory_provenance(root, str(result.get("path") or ""), pseudo)
+            if not keep_pending:
+                _review_accepted_memory(target, str(result.get("name")))
         else:
             reason = "conflict" if result.get("conflict") else "duplicate"
             skipped.append({"index": position, "title": str(args["title"]), "reason": reason})
@@ -2460,10 +2463,12 @@ def _accept_capture_all(
     if json_output:
         print(json.dumps({
             "accepted": created, "skipped": skipped, "already_saved": already, "capture_cleared": cleared,
+            "reviewed": [] if keep_pending else created,
         }, indent=2))
         return 0
     _print_text(f"Accepted {len(created)} of {len(items) - already} proposal(s)"
-                + (f" ({already} already saved)" if already else ""))
+                + (f" ({already} already saved)" if already else "")
+                + ("" if keep_pending or not created else "; accepting them was your review"))
     for name in created:
         _print_text(f"  + {name}")
     for item in skipped:
@@ -2479,6 +2484,18 @@ def _accept_capture_all(
     return 0
 
 
+def _review_accepted_memory(target: Path, name: str) -> bool:
+    """A person accepting a proposal at the CLI (or in LinkBar) has read it:
+    that is their review, so it is not asked for a second time. An agent
+    running this command is asked first, like review-memory; the MCP accept
+    tool leaves the memory pending."""
+    try:
+        _mark_memory_reviewed(target, name, note="accepted from a capture")
+    except (FileNotFoundError, ValueError):
+        return False
+    return True
+
+
 def accept_capture(
     target: Path,
     capture: str,
@@ -2492,6 +2509,7 @@ def accept_capture(
     allow_duplicate: bool = False,
     allow_conflict: bool = False,
     accept_all: bool = False,
+    keep_pending: bool = False,
     json_output: bool = False,
 ) -> int:
     target = target.expanduser().resolve()
@@ -2500,7 +2518,8 @@ def accept_capture(
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
     if accept_all:
-        return _accept_capture_all(target, root, wiki_dir, capture, project=project, json_output=json_output)
+        return _accept_capture_all(target, root, wiki_dir, capture, project=project,
+                                   json_output=json_output, keep_pending=keep_pending)
     try:
         selection = _core_capture_proposal_selection(
             root,
@@ -2561,6 +2580,7 @@ def accept_capture(
     payload = _core_capture_accept_payload(selection, result)
     if result.get("created"):
         payload["provenance"] = _core_record_memory_provenance(root, str(result.get("path") or ""), selection)
+        payload["reviewed"] = False if keep_pending else _review_accepted_memory(target, str(result.get("name")))
         # A capture is proposal-only staging. Once its accepted claim is a
         # memory, the file only earns its inbox slot if it still offers
         # something fresh — otherwise the user would have to delete what

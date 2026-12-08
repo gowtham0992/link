@@ -77,6 +77,15 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Changed
 
+- **Accepting a proposal is the review.** `lnk accept-capture` (and
+  Accept in LinkBar) used to save the memory as pending, so every accepted
+  proposal had to be reviewed a second time with `lnk review-memory`. Now
+  the memory you accept is saved as reviewed, `--all` included.
+  `--keep-pending` keeps the old two steps. Because accepting now reviews,
+  an agent that runs `accept-capture` is asked first while rules are in
+  force, like `review-memory`, and the MCP accept tool still saves what it
+  accepts as pending.
+
 - **Team sync shares only what you have reviewed.** A `visibility: team`
   memory that is new, or that you or an agent changed since your last
   review, used to be pushed to the team as it was. It now stays local and

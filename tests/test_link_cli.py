@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import os
 import types
 import subprocess
@@ -1918,6 +1919,52 @@ class LinkCliTests(unittest.TestCase):
         recall = json.loads(recall_out.getvalue())
         self.assertEqual(recall_code, 0)
         self.assertEqual(recall["memories"][0]["project"], "link")
+
+    def _capture_for_review_test(self, notes: str) -> tuple[Path, str]:
+        target = Path(tempfile.mkdtemp(prefix="link-memory-test-")) / "demo"
+        create_demo_quiet(target)
+        out = StringIO()
+        with redirect_stdout(out):
+            link_cli.capture_session(target, notes, title="Review on accept", project="link", json_output=True)
+        return target, json.loads(out.getvalue())["path"]
+
+    def _review_status(self, target: Path, rel_path: str) -> str:
+        text = (target / rel_path).read_text(encoding="utf-8")
+        return re.search(r"^review_status: (\S+)", text, re.MULTILINE).group(1)
+
+    def test_accepting_a_capture_is_the_review(self):
+        target, capture = self._capture_for_review_test("We decided to keep session capture approval local and explicit.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, index=1)
+        self.assertEqual(code, 0)
+        self.assertIn("no second step", out.getvalue())
+        memory = re.search(r"^Memory: (\S+)", out.getvalue(), re.MULTILINE).group(1)
+        self.assertEqual(self._review_status(target, memory), "reviewed")
+
+    def test_accept_capture_keep_pending_leaves_the_review_to_later(self):
+        target, capture = self._capture_for_review_test("We decided to keep session capture approval local and explicit.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, index=1, keep_pending=True, json_output=True)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertFalse(payload["reviewed"])
+        self.assertEqual(self._review_status(target, payload["result"]["path"]), "pending")
+
+    def test_accept_capture_all_reviews_what_it_saves(self):
+        target, capture = self._capture_for_review_test(
+            "We decided to keep session capture approval local and explicit.\n"
+            "We decided release notes are written for people, not machines.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, accept_all=True, json_output=True)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["accepted"])
+        self.assertEqual(payload["reviewed"], payload["accepted"])
+        for name in payload["accepted"]:
+            self.assertEqual(self._review_status(target, f"wiki/memories/{name}.md"), "reviewed")
 
     def test_redact_capture_replaces_secret_like_values(self):
         tmp = Path(tempfile.mkdtemp(prefix="link-memory-test-"))

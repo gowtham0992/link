@@ -143,6 +143,7 @@ lnk accept-capture raw/memory-captures/&lt;capture&gt;.md --index 1
 lnk redact-capture raw/memory-captures/&lt;capture&gt;.md
 lnk delete-capture raw/memory-captures/&lt;capture&gt;.md --confirm
 lnk dedup-captures            # collapse inbox captures that offer nothing new (--confirm applies)</code></pre>
+        <p>Accepting a proposal is your review: the memory is saved as reviewed, with no second <code>review-memory</code> step. Add <code>--keep-pending</code> to save it and review later. An agent that runs <code>accept-capture</code> is asked first, like <code>review-memory</code>, and the MCP accept tool leaves what it saves pending.</p>
 
                 <h2 id="guard">Proactive Guard</h2>
         <p>On Claude Code, Link checks each prompt against your constraint-shaped memories (never / always / only / do not) and interrupts exactly once when one strongly applies: <em>"let's deploy payments on Friday"</em> surfaces your deploys-on-Tuesdays memory before the agent acts. Silence is the normal output - unrelated and weak-overlap prompts pass untouched - and each firing is recorded locally as a <code>guard</code> event. Installed automatically with session hooks.</p>

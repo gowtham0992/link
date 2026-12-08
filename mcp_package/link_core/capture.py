@@ -1195,7 +1195,11 @@ def render_accept_capture_text(payload: dict[str, object], *, target: object = "
         lines.append(f"Project: {result.get('project')}")
     if payload.get("capture_cleared"):
         lines.append("Capture cleared from the inbox — nothing left to review in it.")
-    lines.extend(["", "Next:", f"  {_shell_words('python3', 'link.py', 'review-memory', result.get('name'), target)}"])
+    if payload.get("reviewed"):
+        lines.extend(["", "Reviewed — accepting it was your review, so there is no second step."])
+    else:
+        lines.extend(["", "Waiting for your review before agents trust it:",
+                      f"  {display_command(['lnk', 'review-memory', str(result.get('name')), str(target)])}"])
     return 0, "\n".join(lines)
 
 

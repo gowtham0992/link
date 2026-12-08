@@ -784,7 +784,7 @@ struct PopoverView: View {
     private func capturesSection(_ captures: CaptureInbox) -> some View {
         VStack(alignment: .leading, spacing: LinkBrand.inGroup) {
             HStack(spacing: 8) {
-                SectionHeader(title: "Session captures", count: captures.count, highlight: captures.count > 0)
+                SectionHeader(title: "Session captures", count: captures.decisionCount, highlight: captures.decisionCount > 0)
                 Spacer()
                 if captures.count > 0 {
                     Button("Review all") { store.openDashboard(path: "/captures") }
@@ -1176,7 +1176,12 @@ struct PopoverView: View {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
             if let error = store.lastError {
-                Text(error).font(.caption2).foregroundStyle(.red).lineLimit(2)
+                // No workspace yet, or no lnk: a step to take, not a failure.
+                let setupStep = error.hasPrefix("No Link workspace") || error.hasPrefix("lnk not found")
+                Label(error, systemImage: setupStep ? "arrow.right.circle" : "exclamationmark.triangle")
+                    .font(.caption2)
+                    .foregroundStyle(setupStep ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                    .lineLimit(2)
             }
             Divider()
             HStack {
