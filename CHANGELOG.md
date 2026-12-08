@@ -6,6 +6,8 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-07
+
 ### Added
 
 - **`lnk import kiro`: the memories Kiro keeps for itself come home for
