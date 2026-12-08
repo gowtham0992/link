@@ -27,14 +27,14 @@ class CliMemoryCoreTests(unittest.TestCase):
             "scope": "project",
             "project": "link",
             "review_after": "2026-08-01",
-            "expires_at": "2026-12-01",
+            "expires_at": "2099-12-01",
         })
 
         self.assertEqual(code, 0)
         self.assertIn("Memory saved", text)
         self.assertIn("Project: link", text)
         self.assertIn("Review after: 2026-08-01", text)
-        self.assertIn("Expires at: 2026-12-01", text)
+        self.assertIn("Expires at: 2099-12-01", text)
         self.assertIn("lnk recall", text)
         self.assertIn("Prefer release branches", text)
 

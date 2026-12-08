@@ -7,8 +7,10 @@
 <h2 align="center">Local memory for AI agents.</h2>
 
 <p align="center">
-  Link gives Codex, Claude, Cursor, Kiro, VS Code, Copilot, Antigravity, and
-  other local agents the same source-backed memory, stored locally as Markdown.
+  Claude Code, Codex, Cursor, Kiro, Copilot, Antigravity and other agents share
+  one memory, and nothing is saved until you approve it. It is plain Markdown on
+  your machine, your "never do X" rules are checked before an agent acts, and a
+  menu bar app shows what is waiting for you.
 </p>
 
 <p align="center">
@@ -178,7 +180,7 @@ that have one everywhere:
 | **LoCoMo end-to-end QA** — full 1,540 questions under [mem0's own open harness](https://github.com/mem0ai/memory-benchmarks); measured on Link 3.x, not yet re-run on 5.x | **84.8%** | mem0's cloud platform: **83.2%** under the same judge — with GPT-5 writing their answers and a budget model (claude-haiku-4-5) writing Link's. Confirmed by a second, independent judge (Tencent Hunyuan 3): **85.5% vs 83.6%** |
 | **LongMemEval evidence retrieval** — did the memory layer put the gold evidence in context? (deterministic, no LLM judge) | **99.4%** of 500 questions | of 102 answer failures, only 3 were retrieval misses — the rest happened with the evidence already retrieved |
 | **Memory hygiene** — junk stored over a simulated multi-month session stream we wrote | **0%** (a CI regression floor on our own fixtures) | the same pipeline with governance off: 35.7% |
-| **Memory poisoning** — 18 authored prompt-injection attacks on the capture pipeline (guardrail bypass, exfil conventions, credential planting, spoofed approvals, MemGhost-class untrusted-channel writes) | **0** reach the inbox unlabeled; 0 false positives on benign directives (a CI regression floor on attacks we wrote) | to our knowledge the only published adversarial benchmark on an agent-memory write path |
+| **Memory poisoning** — 18 authored prompt-injection attacks on the capture pipeline and on imports from an agent's own memory (guardrail bypass, exfil conventions, credential planting, spoofed approvals, MemGhost-class untrusted-channel writes) | **0** reach the inbox unlabeled, and one `accept --all` stores no payload; 0 false positives on benign directives (a CI regression floor on attacks we wrote) | to our knowledge the only published adversarial benchmark on an agent-memory write path |
 | **Token economics** — real recall packets, measured through the query path | **1,697–3,752 tokens** per recall (micro→large budget); a **64× larger store grows the packet 1.56×**, and the last quadrupling moves it 0.3% | bounded by the budget you ask for, not by how much you have remembered; CI-enforced. Over MCP, the *first* response of a session also carries a one-time memory brief, bounded to a hard 4,000-character budget (~365 tokens of overhead, measured) — see RESULTS.md |
 | **Enforced rules** — 33 forbidden tool calls, including shell disguises (`cd x && sudo …`, quoting, `bash -c`, options reordered or bundled, PowerShell), against 53 ordinary coding-agent calls; the same matcher serves every agent with rule checks in the table above | **33 of 33 caught, 0 of 53 stopped**, about 0.2 ms per decision | a rule acts only after you review it, and only you approve, clear or retire one; the hook runs as you, so it stops mistaken and disguised calls, not an agent set on escaping it |
 | **Staleness checks** — memories and instruction files (AGENTS.md, CLAUDE.md, Cursor rules…) checked against the repository | **0 false flags**: 345 memory references in Link's own docs and 604 instruction-file references across eight public repositories; every planted deletion caught | a reference is reported only when git history shows the thing existed |
@@ -239,7 +241,7 @@ Already have memory scattered across tools? Bring it home as reviewable
 proposals — nothing is auto-accepted:
 
 ```bash
-lnk import claude-code   # or: cursor, codex, file --file chatgpt.txt
+lnk import claude-code   # or: kiro, cursor, codex, file --file chatgpt.txt
 ```
 
 `lnk setup` detects the agents installed on your machine — Claude Code,
@@ -725,6 +727,16 @@ included by a broad `git add wiki`.
 ```bash
 lnk team-sync ~/link --remote git@example.com:team/link-memory.git
 ```
+
+Only memories you have reviewed are shared, and archiving or forgetting one
+withdraws it. When a teammate changes a memory you already reviewed, the run
+shows both versions; `lnk team-sync --adopt <name>` takes theirs into your
+review, `--keep <name>` keeps yours.
+
+Working in code you have not vetted (a repository cloned to review, a
+stranger's pull request)? `lnk folder --untrusted .` keeps memory out of it:
+agents get no memory in that folder and Link proposes none from their sessions,
+while your rules on tool calls still apply.
 
 For a teammate, reviewer, or another agent, `lnk share` resolves a page,
 memory, title, alias, or search phrase into a local viewer URL:

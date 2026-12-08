@@ -36,15 +36,27 @@ struct InboxItem: Decodable, Identifiable {
 struct CaptureInbox: Decodable {
     let count: Int
     let captures: [CaptureItem]
+
+    /// Proposals still waiting for accept or dismiss, across every capture.
+    /// A capture listed without its proposals (an older CLI) counts as one.
+    var decisionCount: Int {
+        captures.reduce(0) { total, capture in
+            guard let proposals = capture.proposals else { return total + 1 }
+            return total + proposals.filter { $0.saved != true }.count
+        }
+    }
 }
 
 struct ProposalPreview: Decodable {
     let title: String?
     let memory: String?
     let memoryType: String?
+    /// The number `accept --index` takes, and whether it is already memory.
+    let index: Int?
+    let saved: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case title, memory
+        case title, memory, index, saved
         case memoryType = "memory_type"
     }
 }
@@ -73,6 +85,16 @@ struct CaptureItem: Decodable, Identifiable {
     }
 
     var readOutsideContent: Bool { !(untrustedInputs ?? []).isEmpty }
+
+    /// Proposals still waiting, each with the number `accept --index` takes.
+    /// Numbers never shift when one is saved, so a saved proposal is left
+    /// out here rather than offered again (accepting it twice is refused).
+    /// An older CLI sends neither `index` nor `saved`: position is the number.
+    var waiting: [(index: Int, proposal: ProposalPreview)] {
+        (proposals ?? []).enumerated().compactMap { position, proposal in
+            proposal.saved == true ? nil : (proposal.index ?? position + 1, proposal)
+        }
+    }
 
     var id: String { path }
     var displayTitle: String {

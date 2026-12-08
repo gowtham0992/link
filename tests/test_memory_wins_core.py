@@ -52,7 +52,7 @@ class MemoryWinsCoreTests(unittest.TestCase):
         root = Path(tempfile.mkdtemp(prefix="link-memory-wins-"))
         wiki = root / "wiki"
         wiki.mkdir(parents=True)
-        write_memory(wiki, "alpha", title="Alpha continuity", project="alpha", review_after="2026-12-01")
+        write_memory(wiki, "alpha", title="Alpha continuity", project="alpha", review_after="2099-12-01")
         write_memory(wiki, "pending", title="Pending memory", review_status="pending")
 
         payload = memory_wins_payload(wiki)

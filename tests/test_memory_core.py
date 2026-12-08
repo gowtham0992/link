@@ -465,7 +465,7 @@ class MemoryCoreTests(unittest.TestCase):
             project="Link Product",
         )
 
-        self.assertEqual(cli_actions[0]["command"], 'python3 link.py memory-inbox "/tmp/link" --project "link-product"')
+        self.assertEqual(cli_actions[0]["command"], 'lnk memory-inbox /tmp/link --project link-product')
         self.assertTrue(cli_actions[1]["recommended"])
         self.assertFalse(cli_actions[2]["recommended"])
         self.assertEqual(mcp_actions[0]["tool"], "memory_inbox")
@@ -1355,7 +1355,7 @@ class MemoryCoreTests(unittest.TestCase):
             source="unit test",
             timestamp="2026-05-05T06:00:00Z",
             review_after="2026-08-01",
-            expires_at="2026-12-01",
+            expires_at="2099-12-01",
             records=[],
             log_writer=log_writer,
             rebuild_backlinks=lambda: rebuilds.append(True) or True,
@@ -1372,10 +1372,10 @@ class MemoryCoreTests(unittest.TestCase):
         self.assertIn("memory_type: preference", memory_text)
         self.assertIn("visibility: project", memory_text)
         self.assertIn('review_after: "2026-08-01"', memory_text)
-        self.assertIn('expires_at: "2026-12-01"', memory_text)
+        self.assertIn('expires_at: "2099-12-01"', memory_text)
         self.assertIn("tags: [memory, preference, git, release]", memory_text)
         self.assertEqual(created["review_after"], "2026-08-01")
-        self.assertEqual(created["expires_at"], "2026-12-01")
+        self.assertEqual(created["expires_at"], "2099-12-01")
         self.assertEqual(created["visibility"], "project")
         self.assertEqual(memory_records(wiki)[0]["visibility"], "project")
         self.assertIn("## Source\n\nunit test", memory_text)
@@ -1793,10 +1793,10 @@ class TrustLifecycleTests(unittest.TestCase):
         write_memory_page(wiki, "Keep the beta flag until Q4.", title="Beta",
                           memory_type="note", scope="user", tags=None,
                           source="unit", timestamp="2026-08-01T00:00:00Z",
-                          review_after="2026-12-01")
+                          review_after="2099-12-01")
         mark_memory_reviewed(wiki, "Beta", None, "2026-08-02T00:00:00Z")
         beta = next(r for r in memory_records(wiki) if r["title"] == "Beta")
-        self.assertEqual(beta["review_after"], "2026-12-01")  # custom future date kept
+        self.assertEqual(beta["review_after"], "2099-12-01")  # custom future date kept
 
     def test_memories_without_review_after_age_implicitly(self):
         from mcp_package.link_core.memory import memory_review_issues

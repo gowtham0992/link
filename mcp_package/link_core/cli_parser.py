@@ -45,7 +45,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
     ("Utilities", (
         "version", "benchmark", "wins", "receipt", "profile", "rebuild-index",
-        "rebuild-backlinks", "query-link", "stale",
+        "rebuild-backlinks", "query-link", "stale", "folder",
     )),
 )
 
@@ -114,8 +114,8 @@ def build_cli_parser(
     proof_cmd.add_argument("--port", type=int, default=3000)
     proof_cmd.add_argument("--json", action="store_true", help="print machine-readable proof data")
 
-    import_cmd = sub.add_parser("import", help="bring memory home from other tools (claude-code, cursor, codex, or any text file) as reviewable proposals")
-    import_cmd.add_argument("import_source", metavar="source", choices=["claude-code", "cursor", "codex", "file"], help="where to import from")
+    import_cmd = sub.add_parser("import", help="bring memory home from other tools (claude-code, cursor, codex, kiro, or any text file) as reviewable proposals")
+    import_cmd.add_argument("import_source", metavar="source", choices=["claude-code", "cursor", "codex", "kiro", "file"], help="where to import from")
     import_cmd.add_argument("target", nargs="?", default=".")
     import_cmd.add_argument("--file", default=None, dest="import_file", help="path to a text/markdown file (required for source 'file'; e.g. ChatGPT memories pasted into a file)")
     import_cmd.add_argument("--project", default=None, help="project slug for the imported proposals")
@@ -240,6 +240,8 @@ def build_cli_parser(
     team_sync_cmd.add_argument("--init", action="store_true", dest="team_init", help="set up the shared team workspace (idempotent)")
     team_sync_cmd.add_argument("--remote", default=None, help="shared git remote URL (with --init)")
     team_sync_cmd.add_argument("--dir", default=None, dest="team_dir", help="where the team workspace lives (default: sibling of the workspace)")
+    team_sync_cmd.add_argument("--adopt", default=None, metavar="MEMORY", help="take the team's version of a memory that differs from yours; it then waits for your review")
+    team_sync_cmd.add_argument("--keep", default=None, metavar="MEMORY", help="keep your version of a memory that differs from the team's, and stop reporting that team version")
     team_sync_cmd.add_argument("--json", action="store_true", help="print machine-readable team sync details")
 
     share_cmd = sub.add_parser("share", help="print a local viewer permalink for a page or memory")
@@ -364,7 +366,7 @@ def build_cli_parser(
     accept_capture_cmd.add_argument("capture", help="raw capture path or filename")
     accept_capture_cmd.add_argument("target", nargs="?", default=".")
     accept_capture_cmd.add_argument("--index", type=int, default=1, help="1-based proposal index to accept")
-    accept_capture_cmd.add_argument("--all", action="store_true", dest="accept_all", help="accept every proposal in this capture (duplicates and conflicts are skipped and reported)")
+    accept_capture_cmd.add_argument("--all", action="store_true", dest="accept_all", help="accept every proposal in this capture (duplicates, conflicts and injection-shaped proposals are skipped and reported)")
     accept_capture_cmd.add_argument("--title", default=None, help="override accepted memory title")
     accept_capture_cmd.add_argument("--type", dest="memory_type", choices=MEMORY_TYPES, default=None)
     accept_capture_cmd.add_argument("--scope", choices=MEMORY_SCOPES, default=None)
@@ -373,6 +375,7 @@ def build_cli_parser(
     accept_capture_cmd.add_argument("--project", default=None, help="project key for accepted project memory")
     accept_capture_cmd.add_argument("--allow-duplicate", action="store_true", help="create a new memory even if a strong duplicate exists")
     accept_capture_cmd.add_argument("--allow-conflict", action="store_true", help="create a memory even if it may conflict with an active memory")
+    accept_capture_cmd.add_argument("--keep-pending", action="store_true", help="save the memory but leave it waiting for review-memory (accepting otherwise counts as your review)")
     accept_capture_cmd.add_argument("--json", action="store_true", help="print machine-readable acceptance details")
 
     redact_capture_cmd = sub.add_parser("redact-capture", help="redact secret-looking values from a raw session capture")
@@ -604,6 +607,19 @@ def build_cli_parser(
     receipt_cmd.add_argument("--sessions", type=int, default=3, help="how many recent sessions (default 3)")
     receipt_cmd.add_argument("--json", action="store_true", help="machine-readable receipts")
 
+    folder_cmd = sub.add_parser(
+        "folder",
+        help="mark a folder untrusted: Link gives agents no memory there and proposes none from their sessions",
+        description="Working in code you have not vetted (a repository cloned to review, a stranger's pull "
+                    "request)? Mark the folder untrusted. In it and every folder below, Link gives agents no "
+                    "memory and proposes none from their sessions; rules on tool calls still apply. "
+                    "With no option, lists the marked folders.",
+    )
+    folder_cmd.add_argument("target", nargs="?", default=".", help="Link workspace")
+    folder_cmd.add_argument("--untrusted", default=None, metavar="FOLDER", help="mark this folder untrusted")
+    folder_cmd.add_argument("--trusted", default=None, metavar="FOLDER", help="trust this folder again")
+    folder_cmd.add_argument("--json", action="store_true", help="machine-readable result")
+
     stale_cmd = sub.add_parser(
         "stale",
         help="list memories that name repository paths git no longer has",
@@ -621,6 +637,11 @@ def build_cli_parser(
         "--wiki", action="store_true",
         help="check the compiled wiki instead: pages citing a source that changed or does not exist, pages "
              "supported only by other wiki pages, and likely duplicates (no repository needed)",
+    )
+    stale_cmd.add_argument(
+        "--imports", action="store_true",
+        help="check imported memories against where they came from instead: a record the agent revised or "
+             "removed since you accepted it, a line no longer in its file (no repository needed)",
     )
     stale_cmd.add_argument("--json", action="store_true", help="machine-readable report")
 
@@ -832,6 +853,7 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
         return handlers["team-sync"](
             Path(args.target), remote=args.remote, init=args.team_init,
             team_dir=args.team_dir, json_output=args.json,
+            adopt=args.adopt, keep=args.keep,
         )
     if command == "share":
         return handlers["share"](
@@ -963,6 +985,7 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
             allow_duplicate=args.allow_duplicate,
             allow_conflict=args.allow_conflict,
             accept_all=args.accept_all,
+            keep_pending=bool(getattr(args, "keep_pending", False)),
             json_output=args.json,
         )
     if command == "redact-capture":
@@ -1118,9 +1141,13 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
         return handlers["rebuild-backlinks"](Path(args.target))
     if command == "receipt":
         return handlers["receipt"](Path(args.target), sessions=int(args.sessions), json_output=bool(args.json))
+    if command == "folder":
+        return handlers["folder"](Path(args.target), untrusted=args.untrusted, trusted=args.trusted,
+                                  json_output=bool(args.json))
     if command == "stale":
         return handlers["stale"](Path(args.target), repo=Path(args.repo), json_output=bool(args.json),
-                                 instructions=bool(args.instructions), wiki=bool(args.wiki))
+                                 instructions=bool(args.instructions), wiki=bool(args.wiki),
+                                 imports=bool(args.imports))
     if command == "compile":
         return handlers["compile"](
             Path(args.target), repo=Path(args.repo), targets=str(args.targets), check=bool(args.check),

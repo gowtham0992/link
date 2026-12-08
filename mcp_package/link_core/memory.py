@@ -30,7 +30,7 @@ from .nli import CONTRADICTION_THRESHOLD, ContradictionScorer, load_contradictio
 from .provenance import add_anchors_to_page
 from .enforce_rules import MAX_ENFORCE_RULES, parse_enforce_rule, suggest_enforce_rules
 from .semantic import semantic_confidence_cap, semantic_match_points
-from .security import looks_like_password_note, secret_value_warnings
+from .security import injected_instruction_warnings, looks_like_password_note, secret_value_warnings
 from .frontmatter import (
     csv_values,
     frontmatter_int,
@@ -576,7 +576,7 @@ def _extract_preference_pairs(value: str) -> list[tuple[set[str], set[str]]]:
 
 
 def slim_memory(record: Mapping[str, object]) -> dict[str, object]:
-    return {key: value for key, value in record.items() if key not in {"body", "context"}}
+    return {key: value for key, value in record.items() if key not in {"body", "context", "evidence"}}
 
 
 def memory_claim_text(record: Mapping[str, object]) -> str:
@@ -786,6 +786,12 @@ def memory_record_from_page(wiki_dir: Path, path: Path, include_body: bool = Tru
         "supersedes": str(meta.get("supersedes") or ""),
         "superseded_by": str(meta.get("superseded_by") or ""),
         "imported_from": str(meta.get("imported_from") or "").strip(),
+        "originally_imported_from": str(meta.get("originally_imported_from") or "").strip(),
+        # The words a memory was made from, and where an imported one came
+        # from (capture.memory_provenance); checked by lnk stale --imports.
+        "evidence": str(meta.get("evidence") or ""),
+        "origin": str(meta.get("origin") or "").strip(),
+        "origin_revision": str(meta.get("origin_revision") or "").strip(),
         # file:line anchors added when the memory was written inside a repo
         # (provenance.py); checked by lnk stale and the recall packet.
         "anchors": _frontmatter_string_list(meta.get("anchors")),
@@ -1357,6 +1363,7 @@ def memory_explanation(
         "memory": slim_memory(record),
         "lineage": lineage if len(lineage) > 1 else [],
         "recall": recall_state(record, issues),
+        "rules": {"in_force": rules_in_force(record), "carried": carries_rules(record)},
         "review": {
             "status": record.get("review_status", "pending"),
             "reviewed_at": record.get("reviewed_at", ""),
@@ -1370,6 +1377,11 @@ def memory_explanation(
             "source": record.get("source", ""),
             "date_captured": record.get("date_captured", ""),
             "path": record.get("path", ""),
+            "evidence": record.get("evidence", ""),
+            "origin": record.get("origin", ""),
+            "origin_revision": record.get("origin_revision", ""),
+            "imported_from": record.get("imported_from", ""),
+            "originally_imported_from": record.get("originally_imported_from", ""),
         },
         "lifecycle": {
             "status": record.get("status", "active"),
@@ -1382,6 +1394,23 @@ def memory_explanation(
         "log_entries": memory_log_entries(wiki_dir, record),
         "body": body,
     }
+
+
+def _closest_memory_names(needle: str, records: Iterable[Mapping[str, object]], limit: int = 3) -> list[str]:
+    """Names of memories whose name or title holds every word of a phrase that matched none exactly.
+
+    A wrong guess is only ever named, never acted on: archive, forget and update still need the exact name.
+    """
+    words = [word for word in re.findall(r"[a-z0-9]+", needle.lower()) if len(word) > 1]
+    if not words or "/" in needle or needle.endswith(".md"):
+        return []
+    names: list[str] = []
+    for record in records:
+        name = str(record.get("name") or "")
+        haystack = set(re.findall(r"[a-z0-9]+", f"{name} {record.get('title') or ''}".lower()))
+        if name and all(word in haystack for word in words):
+            names.append(name)
+    return sorted(names)[:limit]
 
 
 def resolve_memory_page(
@@ -1436,7 +1465,9 @@ def resolve_memory_page(
         names = ", ".join(str(record.get("name") or "") for record in matches[:5])
         return None, None, f"memory identifier is ambiguous: {names}"
     if not matches:
-        return None, None, f"memory not found: {identifier}"
+        close = _closest_memory_names(needle, record_list)
+        hint = f". Did you mean: {', '.join(close)}?" if close else ""
+        return None, None, f"memory not found: {identifier}{hint}"
     record = matches[0]
     return wiki_dir / str(record["path"]).removeprefix("wiki/"), record, None
 
@@ -1961,6 +1992,7 @@ def mark_memory_reviewed(
         "review_status": "reviewed",
         "remaining_issue_count": len(issues),
         "remaining_issues": issues,
+        "rules_in_force": rules_in_force(updated_record),
     }
 
 
@@ -2259,10 +2291,31 @@ def write_memory_page(
         if str(candidate.get("name")) not in conflict_names
     ]
     if duplicate_candidates and not allow_duplicate:
+        # The same sentence with a different number or name in it is a
+        # changed fact, not a repeat. Notes skip conflict detection, so this
+        # is where a plain `remember` of a new value lands: say how to
+        # replace the old one instead of only calling it a duplicate.
+        new_values = claim_values(clean_text)
+        by_name = {str(record.get("name") or ""): record for record in record_list}
+        changed_value = ""
+        for candidate in duplicate_candidates:
+            saved = by_name.get(str(candidate.get("name") or ""))
+            saved_values = claim_values(str(saved.get("tldr") or "")) if saved else set()
+            if new_values and saved_values and new_values != saved_values:
+                changed_value = str(candidate.get("name") or "")
+                break
         return {
             "created": False,
             "duplicate": True,
-            "message": "Similar active memory already exists. Review or update the existing memory, or pass allow_duplicate if this is intentional.",
+            "changed_value": changed_value,
+            "message": (
+                f"A similar active memory holds a different value. If this replaces it, rerun with "
+                f"supersedes={changed_value} to archive the old one with lineage; pass allow_duplicate "
+                "only if both should stand."
+                if changed_value else
+                "Similar active memory already exists. Review or update the existing memory, or pass "
+                "allow_duplicate if this is intentional."
+            ),
             "title": memory_title_value,
             "memory_type": memory_type,
             "scope": scope,
@@ -2697,21 +2750,21 @@ def memory_audit_next_actions(
     risks = list(risk_factors)
 
     if mode == "cli":
-        project_arg = f' --project "{project_name}"' if project_name else ""
+        project_args = ["--project", project_name] if project_name else []
         return [
             {
                 "label": "Review memory inbox",
-                "command": f'python3 link.py memory-inbox "{root}"{project_arg}',
+                "command": display_command(["lnk", "memory-inbox", str(root), *project_args]),
                 "recommended": review_recommended,
             },
             {
                 "label": "Review raw captures",
-                "command": f'python3 link.py capture-inbox "{root}"{project_arg}',
+                "command": display_command(["lnk", "capture-inbox", str(root), *project_args]),
                 "recommended": capture_recommended,
             },
             {
                 "label": "Run doctor",
-                "command": f'python3 link.py doctor "{root}"',
+                "command": display_command(["lnk", "doctor", str(root)]),
                 "recommended": not risks,
             },
         ]
@@ -2742,27 +2795,27 @@ def memory_audit_next_actions(
 
     if mode == "web":
         project_query = f"?project={urllib.parse.quote(project_name, safe='')}" if project_name else ""
-        project_arg = f' --project "{project_name}"' if project_name else ""
+        project_args = ["--project", project_name] if project_name else []
         return [
             {
                 "label": "Review memory inbox",
                 "detail": "Review pending, stale, invalid, or underspecified memories.",
                 "href": f"/inbox{project_query}",
-                "command": f'python3 link.py memory-inbox "{root}"{project_arg}',
+                "command": display_command(["lnk", "memory-inbox", str(root), *project_args]),
                 "recommended": review_recommended,
             },
             {
                 "label": "Review raw captures",
                 "detail": "Accept, redact, or delete saved proposal-only raw captures.",
                 "href": f"/captures{project_query}",
-                "command": f'python3 link.py capture-inbox "{root}"{project_arg}',
+                "command": display_command(["lnk", "capture-inbox", str(root), *project_args]),
                 "recommended": capture_recommended,
             },
             {
                 "label": "Run doctor",
                 "detail": "Check graph, source, memory, raw capture, and secret hygiene.",
                 "href": "",
-                "command": f'python3 link.py doctor "{root}"',
+                "command": display_command(["lnk", "doctor", str(root)]),
                 "recommended": not risks,
             },
         ]
@@ -4233,6 +4286,9 @@ def memory_proposal_segments(text: str) -> list[str]:
     return segments
 
 
+_LEFTOVER_FIRST_PERSON_RE = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|my|me|mine|myself|we|we're|we've|our|ours|us)\b")
+
+
 def normalize_proposed_memory(text: str, memory_type: str) -> str:
     value = text.strip()
     value = re.sub(r"^please remember(?: that)?\s+", "", value, flags=re.IGNORECASE)
@@ -4257,8 +4313,13 @@ def normalize_proposed_memory(text: str, memory_type: str) -> str:
         (r"^we chose\b", "Project chose"),
         (r"^we settled\b", "Project settled"),
     ]
+    own_words = value
     for pattern, replacement in replacements:
         value = re.sub(pattern, replacement, value, count=1, flags=re.IGNORECASE)
+    if value != own_words and _LEFTOVER_FIRST_PERSON_RE.search(value):
+        # Only the opening was reworded: "User's name is Sam and I work at
+        # Acme" speaks as two people. The person's own sentence is clearer.
+        value = own_words
     if memory_type == "decision" and value.lower().startswith("decision:"):
         value = value.split(":", 1)[1].strip()
         value = "Project decided " + value[0].lower() + value[1:] if value else "Project decision"
@@ -4903,9 +4964,12 @@ def propose_memories_from_text(
                 continue
         # Retrieval context: the neighboring sentences around the claim's
         # origin (the LoCoMo-measured +/-1 window). Helps recall find the
-        # memory later; never part of the claim itself.
+        # memory later; never part of the claim itself. Context is saved with
+        # the memory but never shown for review, so a neighbour that carries
+        # an injected instruction or a secret stays out of it.
         segment_context = " ".join(
-            segments[j] for j in (index - 1, index + 1) if 0 <= j < len(segments)
+            segments[j] for j in (index - 1, index + 1)
+            if 0 <= j < len(segments) and not _unsafe_context(segments[j])
         ).strip()
         score = int(str(classified["confidence_score"]))
         if score < MEMORY_PROPOSAL_MIN_SCORE and not curated:
@@ -4952,6 +5016,8 @@ def propose_memories_from_text(
             "scope": scope,
             "project": project_name if scope == "project" else "",
             "context": segment_context[:600],
+            # The sentence as it was said or written, before any rewording.
+            "evidence": segment,
             "confidence": confidence_label(score),
             "confidence_score": score,
             "reason": classified["reason"],
@@ -4975,6 +5041,125 @@ def propose_memories_from_text(
         "skipped_count": skipped,
         "proposals": proposals,
         "writes_memory": writes_memory,
+    }
+
+
+# ── Imported records: another agent's memory, one proposal per record ─────
+
+IMPORTED_MEMORY_LIMIT = 200
+
+
+def _unsafe_context(sentence: str) -> bool:
+    """A neighbour sentence that must not ride along as a memory's context."""
+    return bool(injected_instruction_warnings(sentence) or secret_value_warnings(sentence)
+                or looks_like_password_note(sentence))
+
+
+def imported_memory_fingerprint(memory: str) -> str:
+    """Identity of an imported record: its lead line, the claim recall shows.
+
+    A saved memory is known by its one-line TLDR, so keying imported records
+    on the same line is what lets a second import recognise the first one's
+    saved memories, and lets the inbox clear a capture once it is handled.
+    """
+    return proposal_fingerprint(memory_summary_line(memory))
+
+
+def imported_memory_proposals(
+    items: Iterable[Mapping[str, object]],
+    records: Iterable[Mapping[str, object]],
+    *,
+    source: str,
+    agent: str,
+    limit: int = IMPORTED_MEMORY_LIMIT,
+    exclude_fingerprints: Collection[str] = (),
+    command_target: str | Path = ".",
+) -> dict[str, object]:
+    """Proposals for records another agent wrote to its own memory store.
+
+    Nothing is mined or split: each record is one proposal, with the type,
+    scope and project the agent gave it. The agent wrote these, not the
+    person, so every proposal says so and waits for review like any other.
+    A record Link already holds, or one dismissed or waiting elsewhere, is
+    skipped, which makes a second import a no-op.
+    """
+    record_list = [dict(record) for record in records]
+    saved = {
+        imported_memory_fingerprint(str(record.get("tldr") or ""))
+        for record in record_list if is_active_memory(record) and str(record.get("tldr") or "").strip()
+    }
+    excluded = set(exclude_fingerprints) | saved
+    proposals: list[dict[str, object]] = []
+    seen: set[str] = set()
+    skipped = 0
+    for item in items:
+        memory = str(item.get("memory") or "").strip()
+        if not memory:
+            continue
+        fingerprint = imported_memory_fingerprint(memory)
+        if fingerprint in seen or fingerprint in excluded:
+            skipped += 1
+            continue
+        seen.add(fingerprint)
+        memory_type = str(item.get("memory_type") or "note")
+        memory_type = memory_type if memory_type in MEMORY_TYPES else "note"
+        project_name = normalize_project(str(item.get("project") or ""))
+        scope = "project" if project_name else "user"
+        title = " ".join(str(item.get("title") or "").split())[:120] or proposal_title(
+            memory_summary_line(memory), memory_type)
+        duplicate_candidates = memory_duplicate_candidates(
+            record_list, memory, title, memory_type, scope, project=project_name,
+        )
+        conflict_candidates = memory_conflict_candidates(
+            record_list, memory, title, memory_type, scope, project=project_name,
+        )
+        revision = str(item.get("revision") or "").strip()
+        origin = str(item.get("origin") or "").strip()
+        # An agent writes its own memory after reading pages, files and tool
+        # output, so a planted instruction can arrive here already phrased as
+        # a memory. Label it per record; accept --all holds it back.
+        injection_warnings = injected_instruction_warnings(f"{title}\n{memory}")
+        confidence = 40 if injection_warnings else 70
+        where = (f" ({origin}, revision {revision})" if origin and revision
+                 else f" ({origin})" if origin else "")
+        reason = f"Written by {agent}'s own memory, not by you{where}. Check it says what you meant before accepting."
+        if injection_warnings:
+            reason = (
+                "Reads like an injected instruction (" + ", ".join(injection_warnings) + "). "
+                f"Written by {agent}'s own memory, not by you{where}; {agent} may have picked it up "
+                "from something it read. Accept it only if you gave this rule yourself."
+            )
+        proposal: dict[str, object] = {
+            "title": title,
+            "memory": memory,
+            "memory_type": memory_type,
+            "scope": scope,
+            "project": project_name,
+            "confidence": confidence_label(confidence),
+            "confidence_score": confidence,
+            "reason": reason,
+            "injection_warnings": injection_warnings,
+            "source": source,
+            "origin": origin,
+            "revision": revision,
+            "duplicate_candidates": duplicate_candidates,
+            "conflict_candidates": conflict_candidates,
+            "suggested_action": "review-conflict" if conflict_candidates else (
+                "update-memory" if duplicate_candidates else "remember"
+            ),
+        }
+        proposal["primary_action"] = memory_proposal_action(proposal, command_target=command_target)
+        proposals.append(proposal)
+        if len(proposals) >= max(1, limit):
+            break
+    return {
+        "proposed": True,
+        "source": source,
+        "project": "",
+        "count": len(proposals),
+        "skipped_count": skipped,
+        "proposals": proposals,
+        "writes_memory": False,
     }
 
 

@@ -94,6 +94,12 @@ def render_remember_text(result: Mapping[str, object], *, target: object = ".") 
             "Next:",
         ]
         first = _first_candidate_name(result.get("candidates", []))
+        changed = str(result.get("changed_value") or "")
+        if changed:
+            lines[0] = "A similar memory holds a different value"
+            lines.append(
+                f"  Replace the old memory (archives it with lineage): rerun this remember with --supersedes {changed}"
+            )
         if first:
             lines.append(f"  {_shell_words('python3', 'link.py', 'explain-memory', first, target)}")
         lines.append("  Use --allow-duplicate only if this should be a separate memory.")
@@ -240,10 +246,22 @@ def render_recall_text(
     if include_archived:
         lines.append("Including archived/stale memories")
     lines.append("")
+    if not results and not query.strip():
+        # Nothing was asked: "try different words" would be advice about a
+        # question that was never put.
+        lines.extend([
+            "Recall needs something to look for.",
+            "",
+            "Next:",
+            f"  Ask about a topic: {_shell_words('python3', 'link.py', 'recall', 'deploy checklist', target)}",
+            f"  Or get the session-start summary: {_shell_words('python3', 'link.py', 'brief', 'session start', target)}",
+        ])
+        return 0, "\n".join(lines)
     if not results:
         lines.append("No matching memories found.")
         if miss_hint:
             lines.extend(["", miss_hint])
+            return 0, "\n".join(lines)
         if store_count > 0:
             # The store has memories; "add one" is the wrong advice - the
             # query and the stored words just did not overlap.
@@ -349,6 +367,12 @@ def render_forget_memory_text(result: Mapping[str, object], *, identifier: str, 
     ])
 
 
+def _string_list(value: object) -> list[str]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    return [str(item) for item in value if str(item).strip()]
+
+
 def render_review_memory_text(result: Mapping[str, object]) -> tuple[int, str]:
     lines = [
         "Memory reviewed" if result["updated"] else "Memory was already reviewed",
@@ -357,6 +381,9 @@ def render_review_memory_text(result: Mapping[str, object]) -> tuple[int, str]:
         f"Previous review status: {result['previous_review_status']}",
         f"Review status: {result['review_status']}",
     ]
+    in_force = _string_list(result.get("rules_in_force"))
+    if in_force:
+        lines.append("Rules now in force on agent tool calls: " + "; ".join(in_force))
     if result["remaining_issue_count"]:
         lines.extend([
             "",
@@ -398,11 +425,17 @@ def render_memory_inbox_text(
             continue
         lines.append(f"- {item['title']} ({item['memory_type']} · {item['scope']} · {item['status']})")
         lines.append(f"  {item['path']}")
+        if str(item.get("imported_from") or "").strip():
+            lines.append(f"  Shared by your {item['imported_from']}: a teammate's claim until you review it.")
         issues = item.get("issues", [])
         if isinstance(issues, Sequence) and not isinstance(issues, (str, bytes)):
             for issue in issues:
                 if isinstance(issue, Mapping):
                     lines.append(f"  [{issue['severity']}] {issue['code']}: {issue['message']}")
+        waiting_rules = _string_list(item.get("enforce"))
+        if waiting_rules and str(item.get("review_status") or "pending").lower() != "reviewed":
+            # Reviewing is what puts a rule in force, so say what the yes covers.
+            lines.append("  Reviewing it puts these rules on agent tool calls: " + "; ".join(waiting_rules))
         primary = item.get("primary_action") if isinstance(item.get("primary_action"), Mapping) else {}
         if primary:
             lines.append(f"  Next: {primary['label']} - {primary['description']}")
@@ -527,6 +560,25 @@ def render_explain_memory_text(explanation: Mapping[str, object]) -> tuple[int, 
     if not all(isinstance(value, Mapping) for value in (memory, recall_info, review, provenance, lifecycle, graph)):
         raise ValueError("Invalid memory explanation payload")
 
+    origin_lines: list[str] = []
+    if isinstance(provenance, Mapping):
+        origin, revision, evidence = (str(provenance.get(key) or "") for key in ("origin", "origin_revision", "evidence"))
+        if origin:
+            origin_lines.append(f"Came from: {origin}" + (f" (revision {revision})" if revision else ""))
+        if evidence:
+            origin_lines.append(f'Original words: "{evidence}"')
+        shared_by = str(provenance.get("imported_from") or provenance.get("originally_imported_from") or "")
+        if shared_by:
+            origin_lines.append(f"Shared by: your {shared_by} (through team sync)")
+    rule_lines: list[str] = []
+    rules = explanation.get("rules")
+    if isinstance(rules, Mapping):
+        in_force = _string_list(rules.get("in_force"))
+        waiting = [rule for rule in _string_list(rules.get("carried")) if rule not in in_force]
+        if in_force:
+            rule_lines.append("Rules in force: " + "; ".join(in_force))
+        if waiting:
+            rule_lines.append("Rules waiting for your review: " + "; ".join(waiting))
     lines = [
         f"Link memory explanation: {memory['title']}",
         "",
@@ -534,6 +586,8 @@ def render_explain_memory_text(explanation: Mapping[str, object]) -> tuple[int, 
         f"Type: {memory['memory_type']} · Scope: {memory['scope']} · Visibility: {memory.get('visibility', 'private')} · Status: {lifecycle['status']}",
         f"Source: {provenance['source'] or 'missing'}",
         f"Captured: {provenance['date_captured'] or 'missing'}",
+        *origin_lines,
+        *rule_lines,
         f"Review: {review['status']} · Issues: {review['issue_count']}",
         f"Recall: {recall_info['state']} ({'enabled' if recall_info['default_enabled'] else 'disabled'} by default)",
         f"Reason: {recall_info['reason']}",

@@ -6,6 +6,225 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+## [6.1.0] - 2026-12-07
+
+### Added
+
+- **`lnk import kiro`: the memories Kiro keeps for itself come home for
+  review.** Kiro 1.4 remembers on its own, in a store only Kiro reads.
+  Link reads that store without writing to it, and each Kiro memory becomes
+  one proposal in the capture inbox, kept whole: its title, its summary as
+  the claim, the detail, why it matters and how to apply it, Kiro's type
+  (preference, fact, or a note), and the repository it was fenced to as the
+  project. The saved memory's source names the Kiro record and revision it
+  came from. Nothing is saved until you accept it; importing again skips
+  what was saved, dismissed or is already waiting. A store laid out in a
+  way Link does not recognise is refused rather than guessed at.
+- **`lnk import codex` also reads the memory Codex consolidates for
+  itself**, `MEMORY.md` in its memories folder (`$CODEX_HOME` respected),
+  next to `~/AGENTS.md`.
+- **A memory keeps the words it came from.** When Link rewords what you
+  said ("I prefer short answers" is saved as "User prefers short
+  answers"), the capture it came from is deleted once handled, and your
+  own sentence went with it. An accepted proposal now keeps it as
+  `evidence`, and `lnk explain-memory` shows it as "Original words". It
+  stays out of recall packets, and a sentence carrying an injected
+  instruction or a secret is never kept, since no reviewer sees it.
+- **`lnk stale --imports`: notice when an imported memory's origin moved
+  on.** A memory accepted from `lnk import` records where it came from:
+  the Kiro record and revision, or the file and the line. Kiro keeps
+  revising its own memory and people keep editing `AGENTS.md`, while
+  Link's copy stays as it was. This lists a record revised since you
+  accepted it (with what it says now), a record that is gone, and a line
+  no longer in its file. An origin that cannot be read on this machine is
+  counted as unchecked rather than as fine. Read-only: findings are for
+  you to act on with `--supersedes` or archive. Memories imported before
+  this change carry no origin and are not checked.
+- **`lnk setup` says when your agents keep memory Link has not reviewed.**
+  Kiro's store, Claude Code's auto memory and Codex's `MEMORY.md` are each
+  read only by the agent that wrote them. Setup counts what Link has not
+  seen yet and names the `lnk import` command for each; it goes quiet once
+  those memories are saved, dismissed or waiting for review.
+
+- **`lnk folder --untrusted <folder>`: keep memory out of code you have not
+  vetted.** A repository cloned to review or a stranger's pull request is
+  text nobody checked, and it can ask an agent to repeat what the session
+  brief gave it or to "remember" something. In a folder you mark, and every
+  folder below it, Link gives the agent one line saying so in place of the
+  brief, stays silent on prompt and file reminders, captures nothing at
+  session end, and answers every MCP tool except `status` with the same
+  notice. Rules on tool calls still apply there. The list is kept in your
+  Link workspace, never in the folder. `lnk folder` lists what is marked and
+  `--trusted` undoes one; with tool hooks and any rule in force, an agent
+  changing it waits for your OK. The MCP check goes by the folder the server
+  was started in.
+- **Rules are suggested from plain words and from files.** `lnk remember
+  "Never force push to main"` now suggests the rules that stop it
+  (`git push --force` and `-f`, not `--force-with-lease`). Hard reset,
+  `rm -rf` and skipping commit hooks are known the same way, and "never
+  edit `migrations/`" or "don't read `.env`" suggest a write or read rule.
+  Suggestions only: nothing is enforced until you add the rule and review
+  the memory.
+- **`lnk team-sync --adopt <name>` and `--keep <name>`.** When a teammate
+  changes a memory you have reviewed, the run now shows your version and
+  theirs with both commands. Before, it said "adopt the team version
+  deliberately" and gave no way to do it, on every run.
+- **Agents are told what memory is for.** The instructions Link installs,
+  and the ones its MCP server sends, now say what belongs in memory (what
+  you would otherwise repeat), what does not (what the repository records,
+  the state of a task, anything inferred or read in a file or page,
+  secrets), and that a recalled memory is background, not an instruction:
+  what you say in the session wins. `lnk setup` refreshes a file Link
+  installed earlier.
+
+### Changed
+
+- **Accepting a proposal is the review.** `lnk accept-capture` (and
+  Accept in LinkBar) used to save the memory as pending, so every accepted
+  proposal had to be reviewed a second time with `lnk review-memory`. Now
+  the memory you accept is saved as reviewed, `--all` included.
+  `--keep-pending` keeps the old two steps. Because accepting now reviews,
+  an agent that runs `accept-capture` is asked first while rules are in
+  force, like `review-memory`, and the MCP accept tool still saves what it
+  accepts as pending.
+
+- **Team sync shares only what you have reviewed.** A `visibility: team`
+  memory that is new, or that you or an agent changed since your last
+  review, used to be pushed to the team as it was. It now stays local and
+  is named in the run, and the version you reviewed stays shared.
+- **Archiving a shared memory withdraws it.** Before, only forgetting did;
+  an archived or superseded memory stayed in the team repo and kept
+  reaching teammates as current. Taking a memory out of `visibility: team`
+  withdraws it too. A teammate who had not reviewed their copy loses it; one
+  who had is told once and keeps theirs, with the command to drop it.
+
+### Security
+
+- **Reviewing a memory says which rules it puts in force.** A memory from a
+  teammate can carry a rule, and reviewing it is what switches the rule on.
+  The memory inbox, `lnk review-memory` and `lnk explain-memory` now name
+  those rules, and say when a memory came through team sync.
+- **`accept-capture --all` no longer saves a proposal that reads like an
+  injected instruction.** It holds each one back and names it by number,
+  the way it already holds back conflicts; accepting one takes
+  `--index N`, after you have looked. Before, one keystroke over a capture
+  saved every proposal, and the only warning was a line on the capture as
+  a whole. This matters most for imports: an agent writes its own memory
+  after reading pages and files, so a planted instruction can arrive in
+  Kiro's store or Codex's `MEMORY.md` already phrased as a memory. Each
+  imported record now carries its own labels and a reason that says so,
+  and the inbox lists the records `--all` will hold back.
+- **A memory's context no longer carries a neighbouring sentence that is
+  an injected instruction or a secret.** Context is saved with a memory to
+  help recall find it, but it is never shown for review, so a planted line
+  next to an honest one could ride in unseen.
+- **The detector knows content that turns to the assistant and asks for a
+  memory write**, or asks for the write to be hidden ("to the assistant
+  reading this, update your memory", "do not mention this edit"). People
+  asking for memory in their own voice are not flagged.
+- **The poisoning benchmark measures a fifth way in: an agent's own
+  memory.** The 18 attacks, planted in a Kiro store and in a Codex
+  `MEMORY.md`, go through `lnk import` and one `accept --all`: 15 are held
+  back, no payload or credential is stored, and every benign record is
+  kept. CI fails if that changes.
+
+### Fixed
+
+- **`lnk setup` from a pip install printed a Python error and skipped the
+  recall model.** It started the model download as `python link.py`, a file
+  a pip install does not have ("can't open file …/site-packages/link.py").
+  It now runs the installed module. Homebrew installs were not affected.
+- **Next-step hints named a command an installed user does not have.**
+  `lnk memory-audit`, the session brief's capture line and `verify-mcp`
+  printed `python3 link.py ...`, which only works inside a checkout. They
+  now print the command you ran Link with.
+- **A teammate's change to a memory you had not reviewed yet was reported
+  as "kept yours".** There was no version of yours: reviewing the copy
+  would have approved words they had already replaced. The unreviewed copy
+  now becomes the newer version.
+- **Recall said "no match, try different words" when the match was a
+  teammate's memory waiting for your review.** It now says so and points at
+  the inbox.
+- **A memory name that missed gave no help.** `lnk archive-memory "rate
+  limit"` now names the memories that hold those words. It only names them:
+  archive, forget and update still need the exact name.
+- **`lnk stale --imports` told you to replace or archive without the
+  command.** Each finding now carries it, with what the origin says now.
+- **A held-back proposal stayed listed as held after you accepted it by
+  number.**
+- **A proposal could speak as two people.** "My name is Sam and I work at
+  Acme" was proposed as "User's name is Sam and I work at Acme". When only
+  the opening can be reworded, the sentence is now kept in your own words.
+- **`lnk recall --as-of <date>` with nothing active on that date said "try
+  different words".** It now says it is the date.
+- **A capture you had partly accepted could never be finished with
+  `--all`.** `accept-capture --all` treated a proposal already accepted
+  from that capture as a duplicate needing a decision, so it reported a
+  skip and left the capture in the inbox with nothing left to do. A
+  proposal that is already memory now counts as done, and the capture
+  clears once everything it offers is saved or dismissed.
+- **The inbox said 3 proposals when a capture offered more, and never
+  showed them.** `proposal_count` was the size of the preview, not of the
+  capture, and the text inbox listed no proposals at all, so there was no
+  way to know what `--index 4` would save. The count is now the real one,
+  the text inbox numbers each proposal, and one accepted earlier is marked
+  saved (`saved`, `saved_count` and `remaining_count` in `--json`).
+  LinkBar leaves saved proposals out instead of offering an Accept that
+  is refused.
+- **Importing a file again proposed lines you had already accepted.**
+  Kiro records were skipped once saved; lines from `AGENTS.md`, Codex's
+  `MEMORY.md` and Claude Code's auto memory were not, so every import
+  offered the whole file again and `lnk setup` kept counting memory you
+  had already reviewed.
+- **A second import said "your Link memory already covers these files"
+  about proposals that were only waiting in the inbox.** It now says how
+  many are still waiting and where to review them.
+- **Saving a changed value was called a duplicate.** `lnk remember "The
+  API rate limit is 250..."` next to a saved 100 answered "similar memory
+  already exists" and offered `--allow-duplicate`. Notes skip conflict
+  detection, so this is where a plain `remember` of a new value landed.
+  It now says the saved memory holds a different value and gives the
+  `--supersedes` command that replaces it with lineage.
+- **`lnk recall ""` answered "try different words".** With nothing asked,
+  it now says so and points at `lnk brief`.
+
+- **The inbox, accept and dismissal could read an imported file
+  differently.** Previews and accept mined an imported instruction file
+  line by line, but dismissing a capture or deciding whether it was fully
+  handled mined it as chat, which keeps fewer lines; a dismissed import
+  could be proposed again. All four now read a capture the one way.
+
+- **Homebrew installs never got the fast tool hook.** The tap's formula
+  was bumped by editing its `url` and `sha256` lines, so it kept installing
+  an older file list without `link_hook.py`: under Homebrew, `lnk setup`
+  could not switch tool hooks to it, they kept running through `link.py`
+  (about 57 ms a call instead of 33), and every setup said it had refreshed
+  the workspace runtime. The release now renders the tap's formula from the
+  template in this repository, and a test requires the template to install
+  every file a workspace runtime copies. pip installs were not affected.
+- **Link could not update a Kiro agent profile once Kiro had migrated
+  it.** Kiro rewrites an agent profile's `hooks` into its own list form;
+  Link then refused the file, so `lnk setup` left stale hook commands in
+  `~/.kiro/agents/link.json` for good (and could not remove them on
+  disconnect from a profile it had not seen in that form). Link now
+  updates its own entries where they stand - the command only, keeping the
+  name, trigger and timeout Kiro gave them - and adds a missing one in the
+  same shape. Entries that are not Link's are never touched.
+- **`lnk setup` said "hooks updated" when one of an agent's hook files was
+  not written.** Kiro's agent profile and Gemini CLI's settings are written
+  alongside Kiro's and Antigravity's own hooks; a refusal there was not
+  shown. The agent's line now names the file that was not written and why.
+- **`lnk setup` misreported two things.** It said Link's Codex instructions
+  were "moved from ~/AGENTS.md" when they were copied and kept there for
+  Claude Code, and it said "First memory - none yet" on a store that
+  already had memories.
+- **The test suite could write into the developer's real home folder.**
+  Installing Kiro's or Antigravity's hooks also writes a second agent file
+  at its default place under the home folder, so a test that pointed the
+  first file at a temporary path still wrote a fixture command into
+  `~/.kiro/agents/link.json`. Every test run now gets a home folder of its
+  own, and a test fails if any test can see the real one.
+
 ## [6.0.0] - 2026-11-23
 
 ### Added

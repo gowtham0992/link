@@ -1,16 +1,20 @@
 """Shared raw capture helpers for Link CLI and MCP runtimes."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 
 from .files import atomic_write_text
-from .frontmatter import frontmatter_string, parse_frontmatter
+from .frontmatter import frontmatter_string, parse_frontmatter, update_frontmatter_fields
 from .log import utc_timestamp
 from .mcp_verify import display_command
 from .memory import (
+    imported_memory_fingerprint,
+    imported_memory_proposals,
+    memory_records,
     normalize_project,
     proposal_fingerprint,
     propose_memories_from_text,
@@ -18,6 +22,7 @@ from .memory import (
 )
 from .security import (
     injected_instruction_warnings,
+    looks_like_password_note,
     redact_password_values,
     redact_secret_values,
     secret_value_warnings,
@@ -133,7 +138,12 @@ def load_dismissed_fingerprints(root: Path) -> dict[str, dict[str, str]]:
     }
 
 
-def record_dismissed_proposals(root: Path, memories: list[str]) -> int:
+def record_dismissed_proposals(
+    root: Path,
+    memories: list[str],
+    *,
+    fingerprint: Callable[[str], str] = proposal_fingerprint,
+) -> int:
     """Add proposal fingerprints to the dismissed ledger; returns count added.
 
     Bounded FIFO (oldest dismissals fall off past DISMISSED_LEDGER_LIMIT) so
@@ -149,10 +159,10 @@ def record_dismissed_proposals(root: Path, memories: list[str]) -> int:
     added = 0
     stamp = utc_timestamp()
     for text in texts:
-        fingerprint = proposal_fingerprint(text)
-        if fingerprint in entries:
+        key = fingerprint(text)
+        if key in entries:
             continue
-        entries[fingerprint] = {"memory": text[:160], "dismissed_at": stamp}
+        entries[key] = {"memory": text[:160], "dismissed_at": stamp}
         added += 1
     if not added:
         return 0
@@ -171,19 +181,19 @@ CAPTURE_FINGERPRINT_LIMIT = 50
 
 def capture_proposal_fingerprints(text: str, project: str | None = None) -> set[str]:
     """Fingerprints of everything a saved capture would propose on re-mining."""
-    mining_text = capture_proposal_source(text)
-    if mining_text is None:
-        _, mining_text = capture_notes_from_markdown(text)
-    if not mining_text:
-        return set()
     # Must see every proposal a capture can yield: at limit=10 a capture
     # whose first ten were covered was deleted as "all duplicates" even when
     # proposals 11+ were new.
-    mined = propose_memories_from_text(mining_text, [], limit=CAPTURE_FINGERPRINT_LIMIT, project=project)
+    mined = mine_capture_proposals(
+        text,
+        mine=lambda mining_text, curated: propose_memories_from_text(
+            mining_text, [], limit=CAPTURE_FINGERPRINT_LIMIT, project=project, curated=curated,
+        ) if mining_text else {"proposals": []},
+    )
     proposals = mined.get("proposals")
     items: list[object] = proposals if isinstance(proposals, list) else []
     return {
-        proposal_fingerprint(str(item.get("memory") or ""))
+        capture_proposal_fingerprint(text, str(item.get("memory") or ""))
         for item in items
         if isinstance(item, dict) and str(item.get("memory") or "").strip()
     }
@@ -257,8 +267,14 @@ def write_session_capture(
     conversation_id: str | None = None,
     source_type: str = "conversation",
     untrusted_inputs: list[str] | None = None,
+    imported_memories: Iterable[Mapping[str, object]] | None = None,
+    imported_from: str = "",
 ) -> dict[str, object]:
     """Persist proposal-only session notes under raw/memory-captures.
+
+    `imported_memories` are whole records another agent kept in its own
+    memory store; they are written as they are, and review proposes each
+    one exactly instead of mining the notes.
 
     `proposal_text` records exactly which turns memory is mined from (the
     user's own turns), so accept-time re-mining reads the same words the
@@ -314,6 +330,20 @@ def write_session_capture(
     if mined and mined != original_notes:
         mined_section = f"\n## Proposal Source\n\nMemory is mined only from these (the user's own turns):\n\n{redact(mined)}\n"
 
+    imported_section = ""
+    if imported_memories is not None:
+        records = [
+            {key: redact(value) if isinstance(value, str) else value for key, value in dict(item).items()}
+            for item in imported_memories
+        ]
+        payload = json.dumps({"agent": imported_from or "another agent", "memories": records},
+                             indent=2, ensure_ascii=False)
+        imported_section = (
+            "\n## Imported Memories\n\n"
+            f"Each record below is one proposal, as {imported_from or 'the agent'} wrote it:\n\n"
+            f"```json\n{payload}\n```\n"
+        )
+
     trail_section = ""
     if decision_trail:
         safe_lines = [f"- {redact(str(line))}" for line in decision_trail]
@@ -347,7 +377,7 @@ Captured locally for Link memory review. This raw note is proposal-only until th
 ## Source Input
 
 {source_value}
-{trail_section}{mined_section}
+{trail_section}{mined_section}{imported_section}
 ## Notes
 
 {notes}
@@ -444,6 +474,66 @@ def capture_notes_from_markdown(text: str) -> tuple[dict[str, object], str]:
     return meta, notes
 
 
+def capture_imported_memories(text: str) -> tuple[str, list[dict[str, object]]] | None:
+    """The agent and the whole records of an import capture, or None.
+
+    An import capture whose record block cannot be read yields no records
+    rather than falling back to mining its notes: proposing pieces of
+    records would put words in front of the person that no agent wrote.
+    """
+    _, body = parse_frontmatter(text)
+    match = re.search(r"^## Imported Memories\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
+    if not match:
+        return None
+    block = re.search(r"```json\s*\n(.*?)\n```", match.group(1), flags=re.DOTALL)
+    try:
+        data = json.loads(block.group(1)) if block else {}
+    except json.JSONDecodeError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    memories = data.get("memories")
+    items = [dict(item) for item in memories if isinstance(item, dict)] if isinstance(memories, list) else []
+    return str(data.get("agent") or "another agent"), items
+
+
+def mine_capture_proposals(
+    text: str,
+    *,
+    mine: Callable[[str, bool], dict[str, object]],
+    records: Iterable[Mapping[str, object]] = (),
+    source: str = "",
+    limit: int = 200,
+    exclude_fingerprints: Collection[str] = (),
+    command_target: str | Path = ".",
+) -> dict[str, object]:
+    """Every proposal a saved capture offers, read the one way.
+
+    Preview, accept, dismissal and inbox clean-up all call this, so the
+    proposal numbered 2 in the inbox is the proposal 2 that accept saves.
+    Imported records are proposed whole; anything else is mined, from the
+    user's own turns when the capture kept them, by `mine(text, curated)`.
+    """
+    imported = capture_imported_memories(text)
+    if imported is not None:
+        agent, items = imported
+        return imported_memory_proposals(
+            items, records, source=source, agent=agent, limit=limit,
+            exclude_fingerprints=exclude_fingerprints, command_target=command_target,
+        )
+    meta, notes = capture_notes_from_markdown(text)
+    mining_text = capture_proposal_source(text) or notes
+    curated = str(meta.get("source_type") or "").strip().lower() == "import"
+    return mine(mining_text, curated)
+
+
+def capture_proposal_fingerprint(text: str, memory: str) -> str:
+    """The identity a capture's proposal is dismissed and deduplicated by."""
+    if capture_imported_memories(text) is not None:
+        return imported_memory_fingerprint(memory)
+    return proposal_fingerprint(memory)
+
+
 def capture_proposal_source(text: str) -> str | None:
     """Return the `## Proposal Source` body (user turns) when present.
 
@@ -509,16 +599,20 @@ def capture_proposal_selection(
     # Mine from the user's own turns when the capture recorded them, so accept
     # never re-attributes the assistant's prose. Fall back to full notes for
     # older captures written before proposal-source provenance existed.
-    mining_text = capture_proposal_source(raw_text) or notes
     # Imported captures mine in curated mode: the source was a deliberate
-    # instruction file, so chat-junk heuristics do not apply to it.
-    curated = str(meta.get("source_type") or "").strip().lower() == "import"
-    proposals = propose_memories(
-        mining_text,
-        rel_path,
-        max(1, min(max(proposal_index, 10), 50)),
-        project_name,
-        curated,
+    # instruction file, so chat-junk heuristics do not apply to it. Records
+    # imported from another agent's store are proposed whole.
+    proposals = mine_capture_proposals(
+        raw_text,
+        mine=lambda mining_text, curated: propose_memories(
+            mining_text,
+            rel_path,
+            max(1, min(max(proposal_index, 10), 50)),
+            project_name,
+            curated,
+        ),
+        source=rel_path,
+        exclude_fingerprints=set(load_dismissed_fingerprints(root)),
     )
     proposal_items = proposals.get("proposals")
     if not isinstance(proposal_items, list):
@@ -553,7 +647,10 @@ def capture_accept_memory_args(
     proposal = selection.get("proposal")
     if not isinstance(proposal, Mapping):
         raise ValueError("capture proposal is invalid")
-    project_name = str(selection.get("project") or "")
+    # A record imported from another agent's store names its own project
+    # (the repository that agent fenced it to); a mined proposal carries the
+    # capture's project, which is the selection's.
+    project_name = str(proposal.get("project") or selection.get("project") or "")
     chosen_scope = str(scope or proposal.get("scope") or "user")
     return {
         "text": str(proposal.get("memory") or ""),
@@ -562,11 +659,86 @@ def capture_accept_memory_args(
         "scope": chosen_scope,
         "visibility": visibility or str(proposal.get("visibility") or ""),
         "tags": tags,
-        "source": str(selection.get("capture") or ""),
+        # The capture is cleared once handled; the record it came from is
+        # what still says where an imported memory was first written.
+        "source": " \u00b7 ".join(part for part in (
+            str(selection.get("capture") or ""),
+            " rev ".join(part for part in (str(proposal.get("origin") or ""),
+                                           str(proposal.get("revision") or "")) if part),
+        ) if part),
         "project": project_name if chosen_scope == "project" else "",
         "trigger": str(proposal.get("trigger") or "") or None,
         "context": str(proposal.get("context") or "") or None,
     }
+
+
+EVIDENCE_LIMIT = 400
+
+
+def memory_provenance(selection: Mapping[str, object], *, home: Path | None = None) -> dict[str, str]:
+    """What an accepted proposal should remember about where it came from.
+
+    `evidence` is the sentence as it was said or written. It is kept when
+    mining reworded it ("I prefer" became "User prefers"), because the
+    capture is deleted once handled and the memory is then the only place
+    the original words can live, and for a line imported from a file, so
+    the line can be looked for there later. `origin` names where an import
+    came from: another agent's record, or a file.
+
+    Evidence is saved but no reviewer sees it, so a sentence carrying an
+    injected instruction or a secret is never kept as evidence.
+    """
+    proposal = selection.get("proposal")
+    if not isinstance(proposal, Mapping):
+        return {}
+    meta = selection.get("meta")
+    meta = meta if isinstance(meta, Mapping) else {}
+    fields: dict[str, str] = {}
+    origin = str(proposal.get("origin") or "").strip()
+    if origin:
+        fields["origin"] = origin
+        if str(proposal.get("revision") or "").strip():
+            fields["origin_revision"] = str(proposal.get("revision")).strip()
+    elif str(meta.get("source_type") or "").strip().lower() == "import":
+        # write_session_capture records "import:<kind> · <path>" under
+        # "## Source Input".
+        capture_path = selection.get("capture_path")
+        try:
+            capture_text = capture_path.read_text(encoding="utf-8", errors="replace") \
+                if isinstance(capture_path, Path) else ""
+        except OSError:
+            capture_text = ""
+        recorded = re.search(r"^## Source Input\s*\n+(import:[^\n]+)$", capture_text, flags=re.MULTILINE)
+        _kind, _sep, path = (recorded.group(1) if recorded else "").partition(" \u00b7 ")
+        path = path.strip()
+        if path:
+            try:
+                relative = Path(path).expanduser().resolve().relative_to((home or Path.home()).resolve())
+                path = "~/" + relative.as_posix()
+            except (OSError, ValueError):
+                pass
+            fields["origin"] = f"file:{path}"
+    evidence = " ".join(str(proposal.get("evidence") or "").split())
+    memory = " ".join(str(proposal.get("memory") or "").split())
+    unsafe = bool(injected_instruction_warnings(evidence) or secret_value_warnings(evidence)
+                  or looks_like_password_note(evidence))
+    reworded = evidence.rstrip(".").lower() != memory.rstrip(".").lower()
+    if evidence and not unsafe and len(evidence) <= EVIDENCE_LIMIT and (
+            reworded or fields.get("origin", "").startswith("file:")):
+        fields["evidence"] = evidence
+    return fields
+
+
+def record_memory_provenance(root: Path, memory_path: str, selection: Mapping[str, object]) -> dict[str, str]:
+    """Write an accepted proposal's provenance into the memory it became."""
+    fields = memory_provenance(selection)
+    path = root / memory_path
+    if not fields or not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    atomic_write_text(path, update_frontmatter_fields(
+        text, {key: f'"{frontmatter_string(value)}"' for key, value in fields.items()}))
+    return fields
 
 
 def capture_accept_payload(selection: Mapping[str, object], result: Mapping[str, object]) -> dict[str, object]:
@@ -651,12 +823,12 @@ def delete_capture_file(
         try:
             text = capture_path.read_text(encoding="utf-8", errors="replace")
             meta, _ = parse_frontmatter(text)
-            mining_text = capture_proposal_source(text)
-            if mining_text is None:
-                _, mining_text = capture_notes_from_markdown(text)
-            mined = propose_memories_from_text(
-                mining_text or "", [], limit=CAPTURE_FINGERPRINT_LIMIT,
-                project=normalize_project(str(meta.get("project") or "")),
+            mined = mine_capture_proposals(
+                text,
+                mine=lambda mining_text, curated: propose_memories_from_text(
+                    mining_text or "", [], limit=CAPTURE_FINGERPRINT_LIMIT,
+                    project=normalize_project(str(meta.get("project") or "")), curated=curated,
+                ),
             )
             proposals = mined.get("proposals")
             items: list[object] = proposals if isinstance(proposals, list) else []
@@ -665,7 +837,10 @@ def delete_capture_file(
                 for item in items
                 if isinstance(item, dict)
             ]
-            payload["dismissed_count"] = record_dismissed_proposals(root, memories)
+            payload["dismissed_count"] = record_dismissed_proposals(
+                root, memories,
+                fingerprint=lambda memory: capture_proposal_fingerprint(text, memory),
+            )
         except OSError:
             pass
 
@@ -743,9 +918,9 @@ def dedup_pending_captures(
 
 def cli_capture_commands(rel_path: str, command_target: str | Path = ".") -> dict[str, str]:
     return {
-        "accept": _shell_words("python3", "link.py", "accept-capture", rel_path, command_target, "--index", "1"),
-        "redact": _shell_words("python3", "link.py", "redact-capture", rel_path, command_target),
-        "delete": _shell_words("python3", "link.py", "delete-capture", rel_path, command_target, "--confirm"),
+        "accept": display_command(["lnk", "accept-capture", str(rel_path), str(command_target), "--index", "1"]),
+        "redact": display_command(["lnk", "redact-capture", str(rel_path), str(command_target)]),
+        "delete": display_command(["lnk", "delete-capture", str(rel_path), str(command_target), "--confirm"]),
     }
 
 
@@ -773,6 +948,12 @@ def capture_records(
     project_name = normalize_project(project)
     command_builder = commands_for or cli_capture_commands
     dismissed = set(load_dismissed_fingerprints(root))
+    # What is already memory, so a proposal accepted earlier from a capture
+    # shows as saved instead of looking like it still waits.
+    saved_fingerprints = {
+        proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
+        for record in memory_records(root / "wiki")
+    } if (root / "wiki").is_dir() else set()
     records: list[dict[str, object]] = []
     for path in sorted(capture_dir.rglob("*.md")):
         if path.name.startswith("."):
@@ -798,35 +979,64 @@ def capture_records(
             if label and label not in warnings:
                 warnings.append(label)
         injection_warnings = injected_instruction_warnings(text)
+        # An imported capture stores records as JSON, where escaping can hide
+        # a line-anchored shape; read the records as written, and name each
+        # one accept --all will hold back.
+        imported = capture_imported_memories(text)
+        held_imports: list[dict[str, object]] = []
+        for position, item in enumerate(imported[1] if imported else [], start=1):
+            labels = injected_instruction_warnings(f"{item.get('title') or ''}\n{item.get('memory') or ''}")
+            injection_warnings.extend(label for label in labels if label not in injection_warnings)
+            if labels:
+                held_imports.append({"title": str(item.get("title") or ""), "labels": labels})
         safe_notes, _, _ = redact_secret_values(notes)
         # What Accept will actually save: mine from the user's own turns
         # (proposal source) the same way accept-capture does, so the preview
         # matches the outcome and never surfaces the assistant's prose.
         # Dismissed proposals stay hidden here for the same reason: accept
         # excludes them, so showing them would desync preview from outcome.
-        mining_text = capture_proposal_source(text) or notes
         # Imported captures preview in curated mode, mirroring accept — a
         # chat-mode preview of a curated file would hide most of what
         # accept can actually save.
-        curated = str(meta.get("source_type") or "").strip().lower() == "import"
+        # Mined in full, previewed up to the cap: the count is what the
+        # capture offers, not how many the preview happens to show. Numbers
+        # match accept --index (accept mines at least ten deep).
         preview_cap = max(1, min(int(proposal_limit or 3), 50))
-        mined = propose_memories_from_text(
-            mining_text, [], source=rel, limit=preview_cap,
-            exclude_fingerprints=dismissed, curated=curated,
+        mined = mine_capture_proposals(
+            text,
+            mine=lambda mining_text, curated: propose_memories_from_text(
+                mining_text, [], source=rel, limit=50,
+                exclude_fingerprints=dismissed, curated=curated,
+            ),
+            source=rel, exclude_fingerprints=dismissed,
         )
         proposals_obj = mined.get("proposals")
         proposal_items: list[object] = proposals_obj if isinstance(proposals_obj, list) else []
         proposal_previews: list[dict[str, object]] = []
-        for proposal in proposal_items[:preview_cap]:
+        saved_count = 0
+        saved_titles: set[str] = set()
+        for position, proposal in enumerate(proposal_items, start=1):
             if not isinstance(proposal, dict):
+                continue
+            saved = capture_proposal_fingerprint(text, str(proposal.get("memory") or "")) in saved_fingerprints
+            saved_count += saved
+            if saved:
+                saved_titles.add(str(proposal.get("title") or ""))
+            if position > preview_cap:
                 continue
             preview_text, _, _ = redact_secret_values(str(proposal.get("memory") or ""))
             proposal_previews.append({
+                "index": position,
+                "saved": saved,
                 "title": str(proposal.get("title") or ""),
                 "memory": preview_text[:240],
                 "memory_type": str(proposal.get("memory_type") or ""),
                 "confidence": str(proposal.get("confidence") or ""),
+                "injection_warnings": injected_instruction_warnings(
+                    f"{proposal.get('title') or ''}\n{proposal.get('memory') or ''}"),
             })
+        # One accepted by --index is no longer held back from anything.
+        held_imports = [item for item in held_imports if item["title"] not in saved_titles]
         records.append({
             "path": rel,
             "title": str(meta.get("title") or path.stem),
@@ -836,8 +1046,11 @@ def capture_records(
             "secret_warnings": warnings,
             "warning_count": len(warnings),
             "injection_warnings": injection_warnings,
+            "held_imports": held_imports,
             "snippet": re.sub(r"\s+", " ", safe_notes).strip()[:180],
             "proposal_count": len(proposal_items),
+            "saved_count": saved_count,
+            "remaining_count": len(proposal_items) - saved_count,
             "proposals": proposal_previews,
             "decision_trail": capture_decision_trail(text),
             "untrusted_inputs": [part.strip() for part in str(meta.get("untrusted_inputs") or "").split(",")
@@ -925,6 +1138,29 @@ def render_capture_inbox_text(payload: dict[str, object]) -> str:
                 + ", ".join(str(label) for label in injection_list)
                 + " — verify you actually said this before accepting."
             )
+        previews_obj = capture.get("proposals")
+        previews: list[object] = previews_obj if isinstance(previews_obj, list) else []
+        total = capture.get("proposal_count")
+        remaining = capture.get("remaining_count")
+        if isinstance(total, int) and isinstance(remaining, int) and total:
+            lines.append(f"   Proposals: {remaining} waiting" + (f" · {total - remaining} already saved" if total != remaining else ""))
+        for preview in previews:
+            if not isinstance(preview, dict):
+                continue
+            flags = [str(label) for label in preview.get("injection_warnings") or []]
+            mark = "saved" if preview.get("saved") else ("reads like an injected instruction" if flags else "")
+            lines.append(f"     {preview.get('index')}. {preview.get('memory')}" + (f"  [{mark}]" if mark else ""))
+        if isinstance(total, int) and total > len(previews):
+            lines.append(f"     … and {total - len(previews)} more (--proposals {min(total, 50)} lists them)")
+        held_obj = capture.get("held_imports")
+        held_list: list[object] = held_obj if isinstance(held_obj, list) else []
+        if held_list:
+            lines.append(f"   Held back from --all ({len(held_list)}), each reads like an injected instruction:")
+            for item in held_list[:10]:
+                if isinstance(item, dict):
+                    lines.append(f"     - {item.get('title')}")
+            if len(held_list) > 10:
+                lines.append(f"     … and {len(held_list) - 10} more")
         lines.append(f"   Accept: {commands.get('accept')}")
         if secret_warnings:
             lines.append(f"   Redact: {commands.get('redact')}")
@@ -959,7 +1195,11 @@ def render_accept_capture_text(payload: dict[str, object], *, target: object = "
         lines.append(f"Project: {result.get('project')}")
     if payload.get("capture_cleared"):
         lines.append("Capture cleared from the inbox — nothing left to review in it.")
-    lines.extend(["", "Next:", f"  {_shell_words('python3', 'link.py', 'review-memory', result.get('name'), target)}"])
+    if payload.get("reviewed"):
+        lines.extend(["", "Reviewed — accepting it was your review, so there is no second step."])
+    else:
+        lines.extend(["", "Waiting for your review before agents trust it:",
+                      f"  {display_command(['lnk', 'review-memory', str(result.get('name')), str(target)])}"])
     return 0, "\n".join(lines)
 
 

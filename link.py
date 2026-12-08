@@ -153,11 +153,14 @@ from link_core.memory import (
     memory_audit_next_actions as _core_memory_audit_next_actions,
     memory_records as _core_memory_records,
     is_active_memory as _core_is_active_memory,
+    memory_quarantined as _core_memory_quarantined,
     memory_merge_candidates as _core_memory_merge_candidates,
     memory_review_issues as _core_memory_review_issues,
     parse_time_expression as _core_parse_time_expression,
     proposal_fingerprint as _core_proposal_fingerprint,
+    memory_summary_line as _core_memory_summary_line,
     propose_memories_from_text as _core_propose_memories_from_text,
+    imported_memory_proposals as _core_imported_memory_proposals,
     recall_memories as _core_recall_memories,
     recall_abstention as _core_recall_abstention,
     recent_memories as _core_recent_memories,
@@ -247,6 +250,7 @@ from link_core.cli_memory import (
 )
 from link_core.capture import (
     capture_accept_memory_args as _core_capture_accept_memory_args,
+    record_memory_provenance as _core_record_memory_provenance,
     capture_accept_payload as _core_capture_accept_payload,
     capture_inbox as _core_capture_inbox,
     capture_proposal_selection as _core_capture_proposal_selection,
@@ -295,6 +299,12 @@ from link_core.agent_instructions import (
     refresh_instruction_file as _core_refresh_instruction_file,
 )
 from link_core.tool_events import render_reply as _core_render_reply
+from link_core.folder_trust import (
+    set_folder_trust as _core_set_folder_trust,
+    untrusted_folders as _core_untrusted_folders,
+    untrusted_notice as _core_untrusted_notice,
+    untrusted_parent as _core_untrusted_parent,
+)
 from link_core.tool_hooks import (
     hook_project as _core_hook_project,
     hook_project_dir as _core_hook_project_dir,
@@ -322,6 +332,8 @@ from link_core.sync import (
     sync_status as _core_sync_status,
     sync_workspace as _core_sync_workspace,
     team_config as _core_team_config,
+    settle_team_conflict as _core_settle_team_conflict,
+    TEAM_IMPORT_LEDGER as _core_team_import_ledger,
     team_init as _core_team_init,
     team_sync_workspace as _core_team_sync_workspace,
 )
@@ -1097,11 +1109,38 @@ def team_sync(
     init: bool = False,
     team_dir: str | None = None,
     json_output: bool = False,
+    adopt: str | None = None,
+    keep: str | None = None,
 ) -> int:
     target = target.expanduser().resolve()
     root = _resolve_link_root(target)
     wiki_dir = _resolve_wiki_dir(target)
     try:
+        if adopt or keep:
+            if adopt and keep or init:
+                print("Use one of --adopt, --keep or --init at a time.", file=sys.stderr)
+                return 2
+            config = _core_team_config(root)
+            if not config:
+                print("Team memory is not set up: "
+                      + _shell_words_for_target("team-sync", target, "--init", "--remote", "<git-url>"), file=sys.stderr)
+                return 1
+            settled = _core_settle_team_conflict(
+                Path(config["dir"]) / "wiki", wiki_dir, str(adopt or keep), adopt=bool(adopt),
+                ledger_path=root / _core_team_import_ledger,
+            )
+            if adopt:
+                _core_rebuild_index(wiki_dir)
+                _rebuild_backlinks_quiet(wiki_dir)
+            if json_output:
+                print(json.dumps(settled, indent=2))
+                return 0
+            if adopt:
+                _print_text(f"Took the team's version of {settled['name']}. It waits for your review, like any import:")
+                _print_text("  " + _core_display_command(["lnk", "review-memory", settled["name"], str(target)]))
+            else:
+                _print_text(f"Kept your version of {settled['name']}; this team version will not be reported again.")
+            return 0
         if init:
             if not wiki_dir.exists():
                 return _missing_wiki_error(wiki_dir)
@@ -1136,11 +1175,21 @@ def team_sync(
             imported: list[object] = imported_obj if isinstance(imported_obj, list) else []
             conflicts_obj = payload.get("conflicts")
             conflicts: list[object] = conflicts_obj if isinstance(conflicts_obj, list) else []
+            def _names(key: str) -> list[object]:
+                value = payload.get(key)
+                return value if isinstance(value, list) else []
+
+            updated, withdrawn, held, retracted = (
+                _names("updated"), _names("withdrawn"), _names("held_unreviewed"), _names("retracted"))
             parts = []
             if exported:
                 parts.append(f"shared {len(exported)}")
+            if retracted:
+                parts.append(f"withdrew {len(retracted)}")
             if imported:
                 parts.append(f"imported {len(imported)}")
+            if updated:
+                parts.append(f"updated {len(updated)}")
             rejected_obj = payload.get("rejected")
             rejected: list[object] = rejected_obj if isinstance(rejected_obj, list) else []
             if rejected:
@@ -1154,17 +1203,41 @@ def team_sync(
                     if isinstance(finding, dict):
                         _print_text(f"    {finding.get('path')}: {finding.get('label')}")
                 _print_text(f"  {sync_obj.get('message') or ''}")
+            for name in retracted:
+                _print_text(f"  no longer shared (you archived, forgot or unshared it): {name}")
+            for name in held:
+                _print_text(f"  not shared until you review it: {name}")
+            if held:
+                _print_text("  Review, then sync again: " + _shell_words_for_target("memory-inbox", target))
             for name in imported:
                 _print_text(f"  new from the team, pending your review: {name}")
-            if imported:
+            for name in updated:
+                _print_text(f"  changed by the team before you reviewed it, now the newer version: {name}")
+            if imported or updated:
                 _print_text("  Review them: " + _shell_words_for_target("memory-inbox", target))
+            for item in withdrawn:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("action") == "removed":
+                    _print_text(f"  withdrawn by the team before you reviewed it, removed: {item.get('name')}")
+                else:
+                    _print_text(f"  withdrawn by the team, yours is kept: {item.get('name')}")
+                    _print_text("    Drop it too: " + _core_display_command(["lnk", "archive-memory", str(item.get("name")), str(target)]))
             for item in rejected:
                 if isinstance(item, dict):
                     _print_text(f"  not imported: {item.get('name')} ({item.get('reason')})")
             if conflicts:
-                _print_text(f"  {len(conflicts)} memory(ies) differ from the team version — kept yours:")
+                noun = "memory differs" if len(conflicts) == 1 else "memories differ"
+                _print_text(f"  {len(conflicts)} {noun} from the team version — kept yours:")
+                details = {str(item.get("name")): item for item in _names("conflict_details") if isinstance(item, dict)}
                 for name in conflicts:
-                    _print_text(f"    {name} (edit and re-share, or adopt the team version deliberately)")
+                    _print_text(f"    {name}")
+                    detail = details.get(str(name))
+                    if detail:
+                        _print_text(f"      yours: {detail.get('yours')}")
+                        _print_text(f"      team:  {detail.get('team')}")
+                    _print_text("      take the team's: " + _shell_words_for_target("team-sync", target, "--adopt", str(name)))
+                    _print_text("      keep yours:      " + _shell_words_for_target("team-sync", target, "--keep", str(name)))
             return 0
     except _core_sync_error as exc:
         print(f"Team sync failed: {exc}", file=sys.stderr)
@@ -1575,8 +1648,114 @@ def _global_key(rel: str) -> str:
     return next((target.key for target in GLOBAL_TARGETS if target.path == rel), "")
 
 
+_ORIGIN_FINDING_LABELS = {
+    "origin_revised": "Revised where it came from",
+    "origin_removed": "Removed where it came from",
+    "origin_missing": "Its file is gone",
+    "origin_line_gone": "Its line is gone from the file",
+}
+
+
+def _stale_imports(wiki_dir: Path, *, json_output: bool) -> int:
+    """`lnk stale --imports`: has an imported memory's origin moved on?"""
+    from link_core.importers import origin_findings
+
+    records = [record for record in _core_memory_records(wiki_dir) if _core_is_active_memory(record)]
+    report = origin_findings(records, Path.home())
+    findings = report["findings"]
+    assert isinstance(findings, list)
+    if json_output:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 1 if findings else 0
+    unchecked = int(str(report["unchecked"]))
+    note = (f" {unchecked} could not be checked ({report['unchecked_reason'] or 'origin not readable here'})."
+            if unchecked else "")
+    if not report["checked"] and not unchecked:
+        print("No imported memories to check: nothing here records where it was imported from. "
+              "Memories accepted from `lnk import` from now on do.")
+        return 0
+    count = int(str(report["checked"]))
+    checked = f"{count} imported memor{'y' if count == 1 else 'ies'}"
+    if not findings:
+        print(f"Checked {checked}: {'it is' if count == 1 else 'each is'} still as its origin has it.{note}")
+        return 0
+    print(f"Checked {checked}: {len(findings)} finding{'' if len(findings) == 1 else 's'}.{note}")
+    current = ""
+    for finding in sorted(findings, key=lambda item: str(item["kind"])):
+        label = _ORIGIN_FINDING_LABELS.get(str(finding["kind"]), str(finding["kind"]))
+        if label != current:
+            print(f"\n{label}:")
+            current = label
+        print(f"  {finding['name']}: {finding['evidence']}")
+        name = str(finding["name"])
+        if finding.get("now"):
+            print("    Replace it: " + _display_command(
+                ["lnk", "remember", str(finding["now"]), str(wiki_dir.parent), "--supersedes", name]))
+        else:
+            print("    Retire it:  " + _display_command(["lnk", "archive-memory", name, str(wiki_dir.parent)]))
+    print("\nNothing was rewritten. Each line above is yours to run, or not: an origin that moved on "
+          "does not mean your memory is wrong.")
+    return 1
+
+
+def folder(
+    target: Path, *, untrusted: str | None = None, trusted: str | None = None, json_output: bool = False,
+) -> int:
+    """Mark a folder untrusted (no memory given or captured there), trust it again, or list them."""
+    target = target.expanduser().resolve()
+    wiki_dir = _resolve_wiki_dir(target)
+    if not wiki_dir.exists():
+        return _missing_wiki_error(wiki_dir)
+    root = _resolve_link_root(target)
+    if untrusted and trusted:
+        print("Use --untrusted or --trusted, not both.", file=sys.stderr)
+        return 2
+    if untrusted or trusted:
+        try:
+            result = _core_set_folder_trust(root, str(untrusted or trusted), untrusted=bool(untrusted))
+        except ValueError as exc:
+            print(f"Could not change the folder: {exc}", file=sys.stderr)
+            return 1
+        if json_output:
+            print(json.dumps(result, indent=2))
+            return 0
+        where = result["folder"]
+        if untrusted:
+            _print_text(
+                (f"Marked untrusted: {where}" if result["changed"] else f"Already marked untrusted: {where}")
+                + "\nIn it and every folder below, Link gives agents no memory and proposes none from their "
+                "sessions. Rules on tool calls still apply."
+                + "\nUndo: " + _display_command(["lnk", "folder", "--trusted", str(where), str(target)])
+            )
+        elif result["covered_by"]:
+            _print_text(
+                f"{where} was not marked itself; it is inside {result['covered_by']}, which still is."
+                + "\nTrust that one: " + _display_command(["lnk", "folder", "--trusted", str(result["covered_by"]), str(target)])
+            )
+        else:
+            _print_text(f"Trusted again: {where}" if result["changed"] else f"Was not marked untrusted: {where}")
+        return 0
+    folders = _core_untrusted_folders(root)
+    here = _core_untrusted_parent(root, Path.cwd())
+    if json_output:
+        print(json.dumps({"folders": folders, "current_folder_untrusted": bool(here)}, indent=2))
+        return 0
+    if not folders:
+        _print_text(
+            "No folder is marked untrusted: Link works the same everywhere."
+            "\nWorking in code you have not vetted? Keep memory out of it: "
+            + _display_command(["lnk", "folder", "--untrusted", ".", str(target)])
+        )
+        return 0
+    lines = [f"Untrusted folders ({len(folders)}): no memory given to agents there, none proposed from their sessions."]
+    lines += [f"  {item}" + ("   <- you are here" if item == here else "") for item in folders]
+    lines.append("Trust one again: " + _display_command(["lnk", "folder", "--trusted", "<folder>", str(target)]))
+    _print_text("\n".join(lines))
+    return 0
+
+
 def stale(target: Path, *, repo: Path = Path("."), json_output: bool = False, instructions: bool = False,
-          wiki: bool = False) -> int:
+          wiki: bool = False, imports: bool = False) -> int:
     """Report memories that name repository paths git no longer has.
 
     Read-only by design. A memory that mentions something that moved is a
@@ -1585,16 +1764,18 @@ def stale(target: Path, *, repo: Path = Path("."), json_output: bool = False, in
     """
     from link_core.staleness import StalenessChecker, describe_findings
 
-    if wiki and instructions:
-        # Two checks of different things, each with its own report and exit code: one at a time.
-        print("lnk stale: --wiki and --instructions are separate checks; run `lnk stale --wiki` and "
-              "`lnk stale --instructions` one after the other.", file=sys.stderr)
+    if sum((wiki, instructions, imports)) > 1:
+        # Checks of different things, each with its own report and exit code: one at a time.
+        print("lnk stale: --wiki, --instructions and --imports are separate checks; run them one after "
+              "the other.", file=sys.stderr)
         return 2
     wiki_dir = _resolve_wiki_dir(target)
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
     if wiki:
         return _stale_wiki(_resolve_link_root(target), json_output=json_output)
+    if imports:
+        return _stale_imports(wiki_dir, json_output=json_output)
     repo_dir = Path(repo).expanduser().resolve()
     inside = subprocess.run(
         ["git", "-C", str(repo_dir), "rev-parse", "--is-inside-work-tree"],
@@ -2176,19 +2357,39 @@ def _capture_review_summary(target: Path, project: str | None = None, limit: int
         project=project,
         commands_for=lambda rel_path: _core_cli_capture_commands(rel_path, root),
     )
-    summary["next_action"] = f'python3 link.py capture-inbox "{root}"'
-    if summary["project"]:
-        summary["next_action"] = f'python3 link.py capture-inbox "{root}" --project "{summary["project"]}"'
+    project_args = ["--project", str(summary["project"])] if summary["project"] else []
+    summary["next_action"] = _core_display_command(["lnk", "capture-inbox", str(root), *project_args])
     return summary
+
+
+def _clear_capture_if_handled(root: Path, wiki_dir: Path, capture_path: object, project: str | None) -> bool:
+    """Remove a capture once everything it offers is memory or dismissed."""
+    try:
+        if not isinstance(capture_path, Path) or not capture_path.is_file():
+            return False
+        remaining = _core_capture_proposal_fingerprints(
+            capture_path.read_text(encoding="utf-8", errors="replace"), project=project or None,
+        )
+        saved = {
+            _core_proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
+            for record in _memory_records(wiki_dir)
+        }
+        if remaining and remaining <= saved | set(_core_load_dismissed_fingerprints(root)):
+            capture_path.unlink()
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _accept_capture_all(
     target: Path, root: Path, wiki_dir: Path, capture: str,
-    *, project: str | None, json_output: bool,
+    *, project: str | None, json_output: bool, keep_pending: bool = False,
 ) -> int:
-    """Accept every proposal in one capture; duplicates and conflicts are
-    skipped and reported, never forced. The review gate stays - this is a
-    faster hand, not a bypass."""
+    """Accept every proposal in one capture; duplicates, conflicts and
+    injection-shaped proposals are skipped and reported, never forced.
+    Accepting is the person's review: each saved memory is marked reviewed
+    unless they asked to keep it pending."""
     try:
         selection = _core_capture_proposal_selection(
             root, capture, index=1, project=project,
@@ -2207,7 +2408,27 @@ def _accept_capture_all(
     items = proposals_obj.get("proposals") if isinstance(proposals_obj, dict) else []
     items = [item for item in items if isinstance(item, dict)]
     created, skipped = [], []
+    already = 0
+    saved_before = {
+        _core_proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
+        for record in _memory_records(wiki_dir)
+    }
     for position, proposal in enumerate(items, start=1):
+        # Accepted earlier from this capture (or saved some other way): done,
+        # not a duplicate that needs a decision.
+        if _core_proposal_fingerprint(_core_memory_summary_line(str(proposal.get("memory") or ""))) in saved_before:
+            already += 1
+            continue
+        # One keystroke must never turn an injection-shaped proposal into
+        # memory: it waits for a look and an --index accept, like a conflict.
+        labels = proposal.get("injection_warnings")
+        held = [str(label) for label in labels] if isinstance(labels, list) else []
+        held = held or _core_injected_instruction_warnings(
+            f"{proposal.get('title') or ''}\n{proposal.get('memory') or ''}")
+        if held:
+            skipped.append({"index": position, "title": str(proposal.get("title") or ""),
+                            "reason": "reads like an injected instruction: " + ", ".join(held)})
+            continue
         pseudo = dict(selection)
         pseudo["proposal"] = proposal
         pseudo["proposal_index"] = position
@@ -2224,15 +2445,15 @@ def _accept_capture_all(
         )
         if result.get("created"):
             created.append(str(result.get("name")))
+            _core_record_memory_provenance(root, str(result.get("path") or ""), pseudo)
+            if not keep_pending:
+                _review_accepted_memory(target, str(result.get("name")))
         else:
             reason = "conflict" if result.get("conflict") else "duplicate"
             skipped.append({"index": position, "title": str(args["title"]), "reason": reason})
     cleared = False
-    if created and not skipped:
-        capture_path = selection.get("capture_path")
-        if isinstance(capture_path, Path) and capture_path.is_file():
-            capture_path.unlink()
-            cleared = True
+    if not skipped:
+        cleared = _clear_capture_if_handled(root, wiki_dir, selection.get("capture_path"), project)
     if created:
         _append_log(
             wiki_dir, _core_utc_timestamp(), "accept-capture",
@@ -2241,10 +2462,13 @@ def _accept_capture_all(
         )
     if json_output:
         print(json.dumps({
-            "accepted": created, "skipped": skipped, "capture_cleared": cleared,
+            "accepted": created, "skipped": skipped, "already_saved": already, "capture_cleared": cleared,
+            "reviewed": [] if keep_pending else created,
         }, indent=2))
         return 0
-    _print_text(f"Accepted {len(created)} of {len(items)} proposal(s)")
+    _print_text(f"Accepted {len(created)} of {len(items) - already} proposal(s)"
+                + (f" ({already} already saved)" if already else "")
+                + ("" if keep_pending or not created else "; accepting them was your review"))
     for name in created:
         _print_text(f"  + {name}")
     for item in skipped:
@@ -2252,9 +2476,24 @@ def _accept_capture_all(
     if skipped:
         _print_text("\nSkipped items need a human call: accept individually with --index N"
                     " (add --allow-duplicate/--allow-conflict only after checking).")
+        if any(str(item["reason"]).startswith("reads like") for item in skipped):
+            _print_text("An injected instruction is accepted only if you gave that rule yourself;"
+                        " otherwise delete the capture and its proposals stay dismissed.")
     if cleared:
         _print_text("Capture cleared - everything it offered is now memory.")
     return 0
+
+
+def _review_accepted_memory(target: Path, name: str) -> bool:
+    """A person accepting a proposal at the CLI (or in LinkBar) has read it:
+    that is their review, so it is not asked for a second time. An agent
+    running this command is asked first, like review-memory; the MCP accept
+    tool leaves the memory pending."""
+    try:
+        _mark_memory_reviewed(target, name, note="accepted from a capture")
+    except (FileNotFoundError, ValueError):
+        return False
+    return True
 
 
 def accept_capture(
@@ -2270,6 +2509,7 @@ def accept_capture(
     allow_duplicate: bool = False,
     allow_conflict: bool = False,
     accept_all: bool = False,
+    keep_pending: bool = False,
     json_output: bool = False,
 ) -> int:
     target = target.expanduser().resolve()
@@ -2278,7 +2518,8 @@ def accept_capture(
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
     if accept_all:
-        return _accept_capture_all(target, root, wiki_dir, capture, project=project, json_output=json_output)
+        return _accept_capture_all(target, root, wiki_dir, capture, project=project,
+                                   json_output=json_output, keep_pending=keep_pending)
     try:
         selection = _core_capture_proposal_selection(
             root,
@@ -2338,27 +2579,15 @@ def accept_capture(
     )
     payload = _core_capture_accept_payload(selection, result)
     if result.get("created"):
+        payload["provenance"] = _core_record_memory_provenance(root, str(result.get("path") or ""), selection)
+        payload["reviewed"] = False if keep_pending else _review_accepted_memory(target, str(result.get("name")))
         # A capture is proposal-only staging. Once its accepted claim is a
         # memory, the file only earns its inbox slot if it still offers
         # something fresh — otherwise the user would have to delete what
         # they already handled (found in the cold walk).
-        try:
-            capture_path = selection.get("capture_path")
-            if isinstance(capture_path, Path) and capture_path.is_file():
-                remaining = _core_capture_proposal_fingerprints(
-                    capture_path.read_text(encoding="utf-8", errors="replace"),
-                    project=str(memory_args["project"]) or None,
-                )
-                accepted_now = {
-                    _core_proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
-                    for record in _memory_records(wiki_dir)
-                }
-                covered = accepted_now | set(_core_load_dismissed_fingerprints(root))
-                if remaining and remaining <= covered:
-                    capture_path.unlink()
-                    payload["capture_cleared"] = True
-        except OSError:
-            pass
+        if _clear_capture_if_handled(root, wiki_dir, selection.get("capture_path"),
+                                     str(memory_args["project"]) or None):
+            payload["capture_cleared"] = True
         _append_log(
             wiki_dir,
             _utc_timestamp(),
@@ -2533,6 +2762,17 @@ def dedup_captures(
     return 0
 
 
+def _cli_invocation(python: str, root: Path | None = None) -> list[str]:
+    """How another Python runs this CLI: the script in a checkout or Homebrew, the module in a pip install.
+
+    pip installs this file as the `link_cli` module, with no link.py beside
+    it, so `python ROOT/link.py` failed there ("can't open file") and lnk
+    setup skipped the recall model with a Python error on screen.
+    """
+    script = (root or ROOT) / "link.py"
+    return [python, str(script)] if script.is_file() else [python, "-m", "link_cli"]
+
+
 def _shell_words_for_target(command: str, target: Path, *flags: str) -> str:
     return _core_display_command(["link", command, str(target), *flags])
 
@@ -2597,7 +2837,13 @@ def enforce_memory(
             if current:
                 print(f"{record['name']} already enforces: " + "; ".join(current))
             else:
-                print(f"No rule to suggest for {record['name']}: it names no command in backticks.")
+                print(
+                    f"No rule to suggest for {record['name']}: it names no command or file in backticks "
+                    "after a \"never\", and none of the actions Link knows by name (force push, hard reset, "
+                    "rm -rf, skipping commit hooks).\nWrite one yourself: "
+                    + _display_command(["lnk", "enforce", str(record["name"]), str(target), "--rule",
+                                        "ask command: <command> *"])
+                )
             return 0
         print(f"Rules Link can enforce for {record['name']}:")
         for rule in suggestions:
@@ -2718,13 +2964,36 @@ def recall(
             f"searching by topic. Use --as-of YYYY-MM-DD to pin the moment.\n"
         )
 
+    miss_hint = ""
+    all_records = _memory_records(wiki_dir) if not results else []
+    if not results:
+        # A teammate's memory nobody here has reviewed is kept out of recall on
+        # purpose. Saying "no match" for one would send the user looking for
+        # different words when the answer is sitting in their inbox.
+        words = {word for word in re.findall(r"[a-z0-9]+", search_query.lower()) if len(word) > 2}
+        waiting = [
+            record for record in all_records
+            if _core_memory_quarantined(record)
+            and words & set(re.findall(r"[a-z0-9]+", f"{record.get('title') or ''} {record.get('tldr') or ''}".lower()))
+        ]
+        if waiting:
+            noun = "memory from your team matches but is" if len(waiting) == 1 else "memories from your team match but are"
+            miss_hint = (
+                f"{len(waiting)} {noun} waiting for your review, so recall leaves "
+                f"{'it' if len(waiting) == 1 else 'them'} out: "
+                + _display_command(["lnk", "memory-inbox", str(target)])
+            )
+    if not results and not miss_hint and as_of:
+        miss_hint = (f"Nothing matching was active on {as_of}. "
+                     "Leave out the date to search what is active now.")
     code, text = _core_render_recall_text(
         query=query,
         results=results,
         include_archived=include_archived,
         project=project_name,
         target=target,
-        store_count=len(_memory_records(wiki_dir)) if not results else -1,
+        store_count=len(all_records) if not results else -1,
+        miss_hint=miss_hint,
     )
     _print_text(text)
     return code
@@ -3198,7 +3467,7 @@ def semantic(
                 if not json_output:
                     _print_text(f"  {note}")
             if outcome.get("ready"):
-                rerun = [str(outcome["python"]), str(ROOT / "link.py"), "semantic", str(root), "--setup"]
+                rerun = [*_cli_invocation(str(outcome["python"])), "semantic", str(root), "--setup"]
                 if nli:
                     rerun.append("--nli")
                 if json_output:
@@ -3726,6 +3995,16 @@ def run_agent_hook(
     target = target.expanduser().resolve()
     hook_event = _read_hook_stdin()
     try:
+        if event in {"session-start", "session-end", "prompt-check", "post-tool"}:
+            # A folder the person marked untrusted gets no memory and gives
+            # none. pre-tool is left alone: rules are protection, not context.
+            marked = _core_untrusted_parent(_resolve_link_root(target), _hook_project_dir(hook_event))
+            if marked:
+                if event == "session-start":
+                    _emit_session_start(_core_untrusted_notice(marked), emit)
+                elif event == "session-end" and explain:
+                    print(f"[session-end] skipped: {marked} is marked untrusted, so nothing is captured from it.")
+                return 0
         if event == "session-start":
             return _hook_session_start(target, hook_event, limit, project, emit)
         if event == "session-end":
@@ -4118,6 +4397,80 @@ def _onboard_agent_names(agents: list[str] | None, all_agents: bool) -> list[str
     return list(dict.fromkeys(agent.strip() for agent in requested if agent and agent.strip()))
 
 
+def _import_unit_proposals(
+    unit: Mapping[str, object],
+    *,
+    source: str,
+    records: list[dict[str, object]],
+    exclude: set[str],
+    project: str | None,
+    root: Path,
+) -> tuple[list[dict[str, object]], list[dict[str, object]] | None]:
+    """What importing one unit would propose, and the whole records to keep.
+
+    Another agent's own store arrives as whole records, one proposal each,
+    and the capture keeps only those Link does not already hold. Any other
+    surface is text, mined line by line in curated mode.
+    """
+    imported = unit.get("records")
+    if isinstance(imported, list):
+        preview = _core_imported_memory_proposals(
+            imported, records, source=f"import:{source}",
+            agent=str(unit.get("label") or "").split(" \u00b7 ", 1)[0],
+            exclude_fingerprints=exclude, command_target=root,
+        )
+    else:
+        preview = _core_propose_memories_from_text(
+            str(unit.get("text") or ""), records, source=f"import:{source}", limit=50,
+            project=project, command_target=root,
+            exclude_fingerprints=exclude, curated=True,
+        )
+    found = preview.get("proposals")
+    proposals = [item for item in found if isinstance(item, dict)] if isinstance(found, list) else []
+    if not isinstance(imported, list):
+        # A line that is already a memory, word for word, is not new: without
+        # this a file accepted in full was proposed again on every import.
+        saved = {
+            _core_proposal_fingerprint(str(record.get("tldr") or ""))
+            for record in records if _core_is_active_memory(record) and str(record.get("tldr") or "").strip()
+        }
+        return [item for item in proposals
+                if _core_proposal_fingerprint(str(item.get("memory") or "")) not in saved], None
+    fresh = {str(item.get("memory")) for item in proposals}
+    return proposals, [item for item in imported if isinstance(item, dict) and str(item.get("memory")) in fresh]
+
+
+# The memory agents keep for themselves, as opposed to instructions a person
+# wrote for them: setup points at these when Link has not reviewed them yet.
+AGENT_OWN_MEMORY = (
+    ("kiro", "Kiro", lambda label: True),
+    ("claude-code", "Claude Code", lambda label: "auto-memory" in label),
+    ("codex", "Codex", lambda label: label.endswith("MEMORY.md")),
+)
+
+
+def _unreviewed_agent_memory(root: Path, wiki_dir: Path) -> list[tuple[str, str, int]]:
+    """(source, agent, count) for agents' own memories Link has not seen.
+
+    Already saved, waiting in the inbox, or dismissed all count as seen, so
+    this goes quiet once the person has been through an import.
+    """
+    records = _memory_records(wiki_dir)
+    exclude = set(_core_load_dismissed_fingerprints(root)) | set(_core_pending_proposal_fingerprints(root))
+    waiting: list[tuple[str, str, int]] = []
+    for source, agent, own in AGENT_OWN_MEMORY:
+        try:
+            units = [unit for unit in _core_collect_import_units(source) if own(str(unit.get("label") or ""))]
+        except (ValueError, OSError):
+            continue
+        count = sum(len(_import_unit_proposals(
+            unit, source=source, records=records, exclude=exclude, project=None, root=root,
+        )[0]) for unit in units)
+        if count:
+            waiting.append((source, agent, count))
+    return waiting
+
+
 def import_memory(
     target: Path,
     *,
@@ -4146,30 +4499,40 @@ def import_memory(
         return 0
 
     records = _memory_records(wiki_dir)
-    exclude = set(_core_load_dismissed_fingerprints(root)) | set(_core_pending_proposal_fingerprints(root))
+    dismissed = set(_core_load_dismissed_fingerprints(root))
+    exclude = dismissed | set(_core_pending_proposal_fingerprints(root))
     results: list[dict[str, object]] = []
     total_proposals = 0
     for unit in units:
-        preview = _core_propose_memories_from_text(
-            unit["text"], records, source=f"import:{source}", limit=50,
-            project=project, command_target=root,
-            exclude_fingerprints=exclude, curated=True,
+        label, origin, text = str(unit["label"]), str(unit["origin"]), str(unit["text"])
+        agent = label.split(" \u00b7 ", 1)[0]
+        proposals, imported = _import_unit_proposals(
+            unit, source=source, records=records, exclude=exclude, project=project, root=root,
         )
-        proposals = preview.get("proposals") if isinstance(preview.get("proposals"), list) else []
+        # What an earlier import left in the inbox is not "already in Link":
+        # count it, so the report never says memory covers what is unsaved.
+        unsaved, _ = _import_unit_proposals(
+            unit, source=source, records=records, exclude=dismissed, project=project, root=root,
+        )
+        waiting = max(0, len(unsaved) - len(proposals))
         if not proposals:
-            results.append({"label": unit["label"], "origin": unit["origin"], "proposals": 0, "capture": ""})
+            results.append({"label": label, "origin": origin, "proposals": 0, "capture": "", "waiting": waiting})
             continue
         capture = _core_write_session_capture(
             root,
-            text=unit["text"],
-            source=f"import:{source} \u00b7 {unit['origin']}",
-            title=unit["label"],
+            text=text if imported is None else "\n\n".join(
+                f"{item.get('title') or 'Memory'}: {item.get('memory')}" for item in imported),
+            source=f"import:{source} \u00b7 {origin}",
+            title=label,
             project=project,
             source_type="import",
+            imported_memories=imported,
+            imported_from=agent,
         )
         total_proposals += len(proposals)
         results.append({
-            "label": unit["label"], "origin": unit["origin"],
+            "waiting": waiting,
+            "label": label, "origin": origin,
             "proposals": len(proposals), "capture": str(capture.get("path") or ""),
             "secret_warnings": capture.get("secret_warnings") or [],
         })
@@ -4185,15 +4548,24 @@ def import_memory(
         count = int(str(item["proposals"]))
         if count:
             _print_text(f"  + {item['label']}: {count} candidate memory(ies) -> {item['capture']}")
+        elif item.get("waiting"):
+            _print_text(f"  \u00b7 {item['label']}: nothing new ({item['waiting']} from an earlier import "
+                        "still waiting in the inbox)")
         else:
-            _print_text(f"  \u00b7 {item['label']}: nothing new (all duplicates of what Link already has)")
+            _print_text(f"  \u00b7 {item['label']}: nothing new (already saved or dismissed)")
+    still_waiting = sum(int(str(item.get("waiting") or 0)) for item in results)
     if total_proposals:
         _print_text(
             f"\n{total_proposals} candidate(s) are waiting as proposals - nothing is saved yet."
             f"\nReview them: {_display_command(['lnk', 'capture-inbox', str(root)])}"
         )
+    elif still_waiting:
+        _print_text(
+            f"\nNothing new, but {still_waiting} proposal(s) from an earlier import are not saved yet."
+            f"\nReview them: {_display_command(['lnk', 'capture-inbox', str(root)])}"
+        )
     else:
-        _print_text("\nNothing new to review - your Link memory already covers these files.")
+        _print_text("\nNothing new to review - everything here is already saved or dismissed.")
     return 0
 
 
@@ -4407,6 +4779,13 @@ def _rebuild_backlinks_quiet(wiki_dir: Path) -> None:
         pass
 
 
+def _codex_instructions_note(moved: Mapping[str, object]) -> str:
+    """How setup reports giving Codex Link's section: moved, or copied when ~/AGENTS.md keeps it for Claude Code."""
+    if moved.get("kept_for_claude_code"):
+        return f"{moved['to']} (copied from {moved['from']}, which Codex never reads; kept there for Claude Code)"
+    return f"{moved['to']} (moved from {moved['from']}, which Codex never reads)"
+
+
 def setup(
     target: Path,
     *,
@@ -4475,7 +4854,7 @@ def setup(
     if code == 0 and "codex" in detected:
         moved = _core_migrate_codex_instructions(write=not preview)
         if moved.get("moved"):
-            refreshed_instructions.append(f"{moved['to']} (moved from {moved['from']}, which Codex never reads)")
+            refreshed_instructions.append(_codex_instructions_note(moved))
         elif moved.get("needed"):
             stale_instructions.append(f"{moved['from']} -> {moved['to']} (Codex never reads ~/AGENTS.md)")
     if code == 0:
@@ -4562,7 +4941,7 @@ def setup(
                                 _print_text(f"  {note}")
                         if outcome.get("ready"):
                             subprocess.run(
-                                [str(outcome["python"]), str(ROOT / "link.py"),
+                                [*_cli_invocation(str(outcome["python"])),
                                  "semantic", str(_resolve_link_root(target)), "--setup"],
                                 check=False, stdin=subprocess.DEVNULL,
                             )
@@ -4570,6 +4949,19 @@ def setup(
             if not json_output:
                 _print_text(f"  (meaning-based recall setup skipped: {exc})")
     if code == 0 and not json_output:
+        try:
+            link_root = _resolve_link_root(target)
+            waiting = _unreviewed_agent_memory(link_root, _resolve_wiki_dir(target))
+        except Exception:
+            waiting = []
+        if waiting:
+            # Agents now keep memory of their own, each where no other agent
+            # reads it. Link is where it gets reviewed once and reaches all.
+            names = ", ".join(f"{agent} {count}" for _, agent, count in waiting)
+            _print_text(f"\nYour agents keep memory of their own that Link has not reviewed ({names}).")
+            _print_text("Bring it in as proposals; nothing is saved until you accept it:")
+            for source, _, _ in waiting:
+                _print_text(f"  lnk import {source}")
         extras: list[str] = []
         try:
             from link_core.semantic import model_available, provider_installed
@@ -5147,7 +5539,7 @@ _WORKSPACE_COMMANDS = {
     "backup", "restore-backup", "ingest-status", "serve", "share",
     "snapshot", "graph-summary", "benchmark", "team-sync",
     "compliance-export", "migrate", "rebuild-index", "rebuild-backlinks", "stale", "receipt",
-    "verify-mcp", "connect", "compile",
+    "verify-mcp", "connect", "compile", "folder",
 }
 
 
@@ -5295,6 +5687,7 @@ def main(argv: list[str] | None = None) -> int:
             "rebuild-index": rebuild_index,
             "rebuild-backlinks": rebuild_backlinks,
             "stale": stale,
+            "folder": folder,
             "compile": compile_memories,
             "receipt": receipt,
             "verify-mcp": verify_mcp,

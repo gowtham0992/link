@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import os
 import types
 import subprocess
@@ -217,6 +218,14 @@ class LinkCliTests(unittest.TestCase):
         self.assertEqual(payload["project_seed"]["included_count"], 1)
         self.assertTrue((target / "raw/project-seeds/client-app/project-context.md").exists())
         self.assertTrue((target / "wiki/sources/project-seed-client-app.md").exists())
+
+    def test_setup_says_whether_codex_instructions_were_moved_or_copied(self):
+        moved = {"from": "/h/AGENTS.md", "to": "/h/.codex/AGENTS.md", "moved": True}
+        self.assertEqual(link_cli._codex_instructions_note(moved),
+                         "/h/.codex/AGENTS.md (moved from /h/AGENTS.md, which Codex never reads)")
+        self.assertEqual(link_cli._codex_instructions_note({**moved, "kept_for_claude_code": True}),
+                         "/h/.codex/AGENTS.md (copied from /h/AGENTS.md, which Codex never reads; "
+                         "kept there for Claude Code)")
 
     def test_onboard_text_suggests_project_seed_when_not_run(self):
         tmp = Path(tempfile.mkdtemp(prefix="link-onboard-test-"))
@@ -1911,6 +1920,52 @@ class LinkCliTests(unittest.TestCase):
         self.assertEqual(recall_code, 0)
         self.assertEqual(recall["memories"][0]["project"], "link")
 
+    def _capture_for_review_test(self, notes: str) -> tuple[Path, str]:
+        target = Path(tempfile.mkdtemp(prefix="link-memory-test-")) / "demo"
+        create_demo_quiet(target)
+        out = StringIO()
+        with redirect_stdout(out):
+            link_cli.capture_session(target, notes, title="Review on accept", project="link", json_output=True)
+        return target, json.loads(out.getvalue())["path"]
+
+    def _review_status(self, target: Path, rel_path: str) -> str:
+        text = (target / rel_path).read_text(encoding="utf-8")
+        return re.search(r"^review_status: (\S+)", text, re.MULTILINE).group(1)
+
+    def test_accepting_a_capture_is_the_review(self):
+        target, capture = self._capture_for_review_test("We decided to keep session capture approval local and explicit.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, index=1)
+        self.assertEqual(code, 0)
+        self.assertIn("no second step", out.getvalue())
+        memory = re.search(r"^Memory: (\S+)", out.getvalue(), re.MULTILINE).group(1)
+        self.assertEqual(self._review_status(target, memory), "reviewed")
+
+    def test_accept_capture_keep_pending_leaves_the_review_to_later(self):
+        target, capture = self._capture_for_review_test("We decided to keep session capture approval local and explicit.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, index=1, keep_pending=True, json_output=True)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertFalse(payload["reviewed"])
+        self.assertEqual(self._review_status(target, payload["result"]["path"]), "pending")
+
+    def test_accept_capture_all_reviews_what_it_saves(self):
+        target, capture = self._capture_for_review_test(
+            "We decided to keep session capture approval local and explicit.\n"
+            "We decided release notes are written for people, not machines.")
+        out = StringIO()
+        with redirect_stdout(out):
+            code = link_cli.accept_capture(target, capture, accept_all=True, json_output=True)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["accepted"])
+        self.assertEqual(payload["reviewed"], payload["accepted"])
+        for name in payload["accepted"]:
+            self.assertEqual(self._review_status(target, f"wiki/memories/{name}.md"), "reviewed")
+
     def test_redact_capture_replaces_secret_like_values(self):
         tmp = Path(tempfile.mkdtemp(prefix="link-memory-test-"))
         target = tmp / "demo"
@@ -2499,7 +2554,7 @@ class LinkCliTests(unittest.TestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("Wiki: missing", out.getvalue())
-        self.assertIn("python3 link.py init", out.getvalue())
+        self.assertIn("lnk init", out.getvalue())
 
     def test_doctor_reports_dead_links(self):
         tmp = Path(tempfile.mkdtemp(prefix="link-doctor-test-"))

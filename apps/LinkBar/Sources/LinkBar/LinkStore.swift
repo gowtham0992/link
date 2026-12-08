@@ -66,8 +66,11 @@ final class LinkStore: ObservableObject {
     private var lastHealthAt = Date.distantPast
     private let staleRepoKey = "LinkStaleRepo"
 
+    /// Decisions waiting for you: memories to review plus proposals not yet
+    /// saved. A capture counts by what it still offers, not as a file: one
+    /// whose proposals are all saved, or that has none, is no decision.
     var pendingCount: Int {
-        (inbox?.reviewCount ?? 0) + (captures?.count ?? 0)
+        (inbox?.reviewCount ?? 0) + (captures?.decisionCount ?? 0)
     }
 
     /// Memory writes per day for the last `days` days (today last) —
@@ -722,10 +725,11 @@ final class LinkStore: ObservableObject {
             success: "Archived \u{2014} restore any time from the Memory tab.")
     }
 
-    /// Accept a session capture proposal into the reviewed memory flow.
+    /// Accept a session capture proposal. Accepting is the review, so the
+    /// memory is saved reviewed with no second step.
     func acceptCapture(_ capture: CaptureItem, index: Int = 1) {
         act(["accept-capture", capture.path, LinkCLI.workspace, "--index", "\(index)"],
-            success: "Accepted \u{2014} now pending your review.")
+            success: "Accepted \u{2014} saved as reviewed memory.")
     }
 
     /// Why does Link believe this? Lazily fetched per memory when the row
