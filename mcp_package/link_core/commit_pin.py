@@ -56,9 +56,11 @@ def commits_since(pin: object, repo_root: Path | None, *, identity: set[str] | N
     if not count.isdigit():
         return None
     # rev-list counts from an unknown commit fail above; one that exists but
-    # is not an ancestor (a rewritten branch) still counts, so check it.
-    ancestor = _git(Path(repo_root), ["rev-list", "-n", "1", "--ancestry-path", f"{commit}..HEAD"], timeout=5)
-    if int(count) and not ancestor.strip():
+    # is not an ancestor still counts. It is an ancestor exactly when it has
+    # nothing HEAD lacks: a rewritten branch, or a checkout behind the pin
+    # (which would otherwise read "written at the current commit"), is not.
+    ahead = _git(Path(repo_root), ["rev-list", "-n", "1", f"HEAD..{commit}"], timeout=5)
+    if ahead.strip():
         return None
     return int(count)
 

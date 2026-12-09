@@ -15,7 +15,9 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   `agents-skills`. The repository is also an Agent Plugin: `plugin.json`
   and `mcp.json` at the root, with the bundled `skills/`, validated
   against the published rules in the test suite, and the release script
-  keeps the manifest's version in step.
+  keeps the manifest's version in step. If CI runs `lnk compile --check`
+  and you have approved procedures, run `lnk compile` once after upgrading
+  to write the new skill files.
 - **The inbox says which proposals need reading.** Approval only protects
   anything while people read what they approve; asked to approve
   everything, people stop reading. Each proposal is now either routine

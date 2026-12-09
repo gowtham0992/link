@@ -841,7 +841,7 @@ struct PopoverView: View {
                     .font(.caption2)
                     .lineLimit(2)
             } icon: {
-                Image(systemName: first.kind == "conflict" ? "arrow.triangle.branch" : "exclamationmark.shield")
+                Image(systemName: first.kind == "conflict" ? "arrow.triangle.branch" : first.kind == "secret" ? "key" : "exclamationmark.shield")
                     .font(.system(size: 9.5))
             }
             .foregroundStyle(first.kind == "injection" ? Color.orange : LinkBrand.amber)

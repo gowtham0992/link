@@ -2086,6 +2086,15 @@ def update_memory_page(
     if new_title:
         updates["title"] = f'"{frontmatter_string(new_title)}"'
     remove = {"reviewed_at", "review_note"}
+    # The revised claim is true at today's commit, not the one the first
+    # version was written at. Outside the project's checkout there is no
+    # commit to say, and keeping the old one would call a fresh claim old.
+    if str(record.get("scope") or "") == "project":
+        pin = _project_commit_pin(normalize_project(str(record.get("project") or "")))
+        if pin:
+            updates["commit"] = f'"{pin}"'
+        elif record.get("commit"):
+            remove.add("commit")
     _keep_rules_active(record, updates, remove)
     imported_from = str(record.get("imported_from") or "").strip()
     if imported_from:

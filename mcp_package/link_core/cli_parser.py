@@ -657,7 +657,7 @@ def build_cli_parser(
         "--targets", default="",
         help="comma-separated: agents-md, claude-md, gemini-md, copilot, cursor-rules, claude-rules, "
              "copilot-rules, windsurf, windsurf-rules, kiro, kiro-rules, agents-skills, claude-skills, or all "
-             "(default: AGENTS.md plus the agents this repository already has files for)",
+             "(default: AGENTS.md and .agents/skills, plus the agents this repository already has files for)",
     )
     compile_cmd.add_argument("--check", action="store_true",
                              help="write nothing; exit 1 when the files differ from the reviewed memories (for CI)")

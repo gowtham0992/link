@@ -2546,6 +2546,11 @@ def accept_capture(
     wiki_dir = _resolve_wiki_dir(target)
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
+    if replace and (accept_all or routine):
+        # Which memory a proposal retires is a call made one proposal at a
+        # time, after reading both.
+        print("--replace works on one proposal: use it with --index N, not --all or --routine", file=sys.stderr)
+        return 1
     if accept_all or routine:
         return _accept_capture_all(target, root, wiki_dir, capture, project=project,
                                    json_output=json_output, keep_pending=keep_pending,
@@ -2602,7 +2607,9 @@ def accept_capture(
         tags=memory_args["tags"] if isinstance(memory_args["tags"], str) else None,
         source=str(memory_args["source"]),
         allow_duplicate=allow_duplicate,
-        allow_conflict=allow_conflict,
+        # --replace asks to retire what this contradicts: find it first,
+        # instead of letting --allow-conflict save both live.
+        allow_conflict=allow_conflict and not replace,
         project=str(memory_args["project"]),
         trigger=str(memory_args.get("trigger") or "") or None,
         context=str(memory_args.get("context") or "") or None,
@@ -2635,6 +2642,9 @@ def accept_capture(
             # An enforced rule is retired on purpose, never as a side effect.
             print(str(exc), file=sys.stderr)
             return 1
+    elif replace and result.get("conflict") and isinstance(candidates, list) and len(candidates) > 1:
+        print(f"--replace retires one memory, and this contradicts {len(candidates)}: "
+              "archive the ones it replaces (lnk archive-memory NAME), then accept it again", file=sys.stderr)
     payload = _core_capture_accept_payload(selection, result)
     if replaced and result.get("created"):
         payload["replaced"] = replaced

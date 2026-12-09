@@ -602,6 +602,11 @@ def proposal_attention(
     if injection:
         reasons.append({"kind": "injection",
                         "detail": "reads like an injected instruction: " + ", ".join(injection)})
+    text = f"{title}\n{memory}"
+    if "[redacted-secret]" in text or secret_value_warnings(text):
+        # A memory with a hole where a secret was is rarely the memory meant.
+        reasons.append({"kind": "secret",
+                        "detail": "had a secret-looking value, now redacted: check it still says something"})
     origin = str(proposal.get("origin") or "").strip()
     if origin:
         reasons.append({"kind": "read", "detail": f"from {origin}, not something you said"})
