@@ -656,7 +656,7 @@ def build_cli_parser(
     compile_cmd.add_argument(
         "--targets", default="",
         help="comma-separated: agents-md, claude-md, gemini-md, copilot, cursor-rules, claude-rules, "
-             "copilot-rules, windsurf, windsurf-rules, kiro, kiro-rules, claude-skills, or all "
+             "copilot-rules, windsurf, windsurf-rules, kiro, kiro-rules, agents-skills, claude-skills, or all "
              "(default: AGENTS.md plus the agents this repository already has files for)",
     )
     compile_cmd.add_argument("--check", action="store_true",

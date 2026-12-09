@@ -199,7 +199,7 @@ Full methodology and reproduction steps:
 
 ## Memory You Can Take Anywhere — And Prove Is Working
 
-Three questions every memory system should answer, and how Link answers
+Four questions every memory system should answer, and how Link answers
 them with mechanisms instead of promises:
 
 **"Is it on all my machines?"** `lnk sync` moves reviewed memory through
@@ -226,6 +226,23 @@ which memory was read and when, never what you asked; it never syncs, and
 `LINK_USAGE=off` disables it. And memory reaches every agent, not just
 the hooked ones: the first MCP tool response of a session carries the
 brief, whatever tool was called.
+
+**"Can my next agent use it?"** The open standards for agent context —
+MCP, AGENTS.md, Agent Skills and Agent Plugins — cover tools,
+instructions and skills, and leave memory to each vendor. Link is the
+memory you own, delivered through every one of those standards:
+
+| Standard | What Link does with it |
+| --- | --- |
+| MCP | `link-mcp` serves recall, remember and review to any MCP client |
+| AGENTS.md | `lnk compile` writes your reviewed memories into it (and CLAUDE.md, GEMINI.md, Copilot, Cursor, Windsurf and Kiro rules); `lnk stale --instructions` checks it against the code |
+| Agent Skills | approved procedures become `.agents/skills/<name>/SKILL.md`, which Codex, Cursor, Gemini CLI, Copilot and others load, plus `.claude/skills` for Claude Code |
+| Agent Plugins | this repository is a plugin: `plugin.json`, `mcp.json` and the bundled `skills/` |
+
+The memory itself stays plain Markdown files on your disk, readable
+without Link. Switching agents means pointing the new one at the same
+workspace, not exporting from the old one — and `lnk import` brings in
+what the old one kept, as proposals you review.
 
 ## First Run, In Detail
 

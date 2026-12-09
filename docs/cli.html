@@ -188,7 +188,7 @@ lnk sync --status</code></pre>
 lnk compile ~/link --repo . --dry-run
 lnk compile ~/link --repo . --check
 lnk compile ~/link --repo . --targets all</code></pre>
-        <p><code>lnk compile</code> writes your reviewed memories into the files each coding agent already reads, so they reach agents with no MCP connection or hooks. By default it writes AGENTS.md plus the agents the repository already has files for; <code>--targets all</code> or a comma-separated list chooses others.</p>
+        <p><code>lnk compile</code> writes your reviewed memories into the files each coding agent already reads, so they reach agents with no MCP connection or hooks. By default it writes AGENTS.md and <code>.agents/skills</code>, the two locations most agents share, plus the agents the repository already has files for; <code>--targets all</code> or a comma-separated list chooses others.</p>
         <pre><code>lnk compile --global --dry-run
 lnk compile --global</code></pre>
         <p><code>lnk compile --global</code> is for the agents with no session-start hook. It writes your reviewed personal memories (never a project's, and none fenced to a project, path or task) into the file Windsurf, Kiro and Zed read in every session (for Kiro, the IDE reads hooks per workspace only, so this file is how it gets your memory), in one Link-owned block that keeps the rest of the file byte for byte and fits Windsurf's 6,000-character limit for the whole file. For Zed it also writes your personal rules into <code>agent.tool_permissions</code> in <code>~/.config/zed/settings.json</code>, marked with a comment, and only where you have no permissions of your own; if you do, it prints the block to merge by hand. It never writes through a symlink or inside a git work tree. After that, changing a memory in your personal workspace keeps those files in step.</p>
@@ -197,7 +197,7 @@ lnk compile --global</code></pre>
           <tbody>
             <tr><td>Preferences, decisions, facts, project context</td><td>A Link block in <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code> and <code>.github/copilot-instructions.md</code>; <code>.windsurf/rules/link-memory.md</code> and <code>.kiro/steering/link-memory.md</code></td></tr>
             <tr><td>Anchored to code in this repository</td><td>One rule per memory, loaded when the agent works on those files: <code>.cursor/rules/link-*.mdc</code> (<code>globs</code>), <code>.claude/rules/link-*.md</code> (<code>paths</code>), <code>.github/instructions/link-*.instructions.md</code> (<code>applyTo</code>), Windsurf (<code>trigger: glob</code>) and Kiro (<code>inclusion: fileMatch</code>). AGENTS.md and GEMINI.md, which have no path rules, list them with their files.</td></tr>
-            <tr><td>Procedures</td><td>Agent Skills: <code>.claude/skills/&lt;name&gt;/SKILL.md</code></td></tr>
+            <tr><td>Procedures</td><td>Agent Skills: <code>.agents/skills/&lt;name&gt;/SKILL.md</code>, which Codex, Cursor, Gemini CLI, Copilot and other Agent Skills readers load, and <code>.claude/skills/&lt;name&gt;/SKILL.md</code> for Claude Code</td></tr>
           </tbody>
         </table>
         <p>What it will and will not write:</p>

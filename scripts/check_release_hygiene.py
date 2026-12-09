@@ -191,6 +191,8 @@ def check_version_consistency(findings: list[str]) -> str | None:
         "mcp_package/link_core/version.py": core_version,
         "mcp_package/server.json": server_version,
     }
+    if Path("plugin.json").exists():
+        versions["plugin.json"] = json.loads(Path("plugin.json").read_text(encoding="utf-8")).get("version")
     check_version_values(findings, versions, package_versions)
     return pyproject_version
 

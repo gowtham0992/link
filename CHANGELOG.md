@@ -8,6 +8,14 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Added
 
+- **Link speaks every open standard for agent context.** Approved
+  procedures now compile by default into `.agents/skills/<name>/SKILL.md`,
+  the shared Agent Skills location Codex, Cursor, Gemini CLI, Copilot and
+  others load (alongside `.claude/skills` for Claude Code); target
+  `agents-skills`. The repository is also an Agent Plugin: `plugin.json`
+  and `mcp.json` at the root, with the bundled `skills/`, validated
+  against the published rules in the test suite, and the release script
+  keeps the manifest's version in step.
 - **The inbox says which proposals need reading.** Approval only protects
   anything while people read what they approve; asked to approve
   everything, people stop reading. Each proposal is now either routine

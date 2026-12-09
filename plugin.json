@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "link",
+  "version": "6.1.0",
+  "description": "Local, reviewable memory for coding agents: recall what you decided, remember only what you approve, and carry it to every agent.",
+  "author": {
+    "name": "Gowtham Sarveswaran",
+    "url": "https://github.com/gowtham0992"
+  },
+  "homepage": "https://gowtham0992.github.io/link/",
+  "repository": "https://github.com/gowtham0992/link",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "context",
+    "agents",
+    "mcp",
+    "local-first",
+    "review"
+  ]
+}

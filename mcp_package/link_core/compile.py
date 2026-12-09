@@ -105,6 +105,11 @@ TARGETS: tuple[Target, ...] = (
            budget_note="Windsurf reads at most 12,000 characters of each rule file", signs=(".windsurf", ".windsurfrules")),
     Target("kiro", "Kiro", "always", ".kiro/steering/link-memory.md", signs=(".kiro",)),
     Target("kiro-rules", "Kiro", "rules", ".kiro/steering", signs=(".kiro",)),
+    # .agents/skills is the shared Agent Skills location (Codex, Cursor,
+    # Gemini CLI, Copilot and others read it), so like AGENTS.md it is a
+    # default. Claude Code reads only its own directory.
+    Target("agents-skills", "Agent Skills readers (Codex, Cursor, Gemini CLI, Copilot and others)", "skills",
+           ".agents/skills", signs=("",)),
     Target("claude-skills", "Claude Code", "skills", ".claude/skills", signs=("CLAUDE.md", ".claude")),
 )
 TARGET_KEYS = tuple(target.key for target in TARGETS)
