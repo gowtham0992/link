@@ -785,12 +785,32 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: LinkBrand.inGroup) {
             HStack(spacing: 8) {
                 SectionHeader(title: "Session captures", count: captures.decisionCount, highlight: captures.decisionCount > 0)
-                Spacer()
+                    .fixedSize()
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if captures.routineCount > 0 {
+                    Button("Accept \(captures.routineCount) routine") { store.acceptRoutine(captures) }
+                        .fixedSize()
+                        .buttonStyle(.borderedProminent)
+                        .tint(LinkBrand.rust)
+                        .controlSize(.small)
+                        .help("Save the proposals that are your own words and contradict nothing you approved. " +
+                              "Anything that conflicts with a memory or came from something an agent read stays here for a look.")
+                }
                 if captures.count > 0 {
-                    Button("Review all") { store.openDashboard(path: "/captures") }
+                    if captures.routineCount > 0 {
+                        Button { store.openDashboard(path: "/captures") } label: {
+                            Image(systemName: "list.bullet.rectangle").accessibilityLabel(Text("Review all"))
+                        }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .help("Open the full capture review in the local viewer")
+                        .help("Review all — open the full capture review in the local viewer")
+                    } else {
+                        Button("Review all") { store.openDashboard(path: "/captures") }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help("Open the full capture review in the local viewer")
+                    }
                 }
                 if captures.count >= 3 {
                     Button("Clean up") { store.dedupCaptures() }
@@ -810,6 +830,45 @@ struct PopoverView: View {
         // The inbox tab itself scrolls now; a second scroll view nested in
         // it would fight the outer one for the wheel.
         captureRowList(captures)
+    }
+
+    /// Why this proposal needs a real look, in the words the CLI gave.
+    @ViewBuilder
+    private func attentionLabel(_ proposal: ProposalPreview) -> some View {
+        if let first = proposal.attention?.first {
+            Label {
+                Text("Look first: \(first.detail)")
+                    .font(.caption2)
+                    .lineLimit(2)
+            } icon: {
+                Image(systemName: first.kind == "conflict" ? "arrow.triangle.branch" : "exclamationmark.shield")
+                    .font(.system(size: 9.5))
+            }
+            .foregroundStyle(first.kind == "injection" ? Color.orange : LinkBrand.amber)
+            .help((proposal.attention ?? []).map(\.detail).joined(separator: "\n"))
+        }
+    }
+
+    /// "2 routine · 1 to look at": how a collapsed capture splits, so the
+    /// one that needs reading is never hidden behind a menu.
+    @ViewBuilder
+    private func triageSummary(_ capture: CaptureItem) -> some View {
+        let flagged = capture.waiting.filter { !$0.proposal.isRoutine }.count
+        let shown = capture.waiting.filter { $0.proposal.attention != nil }.count
+        if shown > 0 {
+            let routine = capture.routineCount ?? (capture.waiting.count - flagged)
+            HStack(spacing: 4) {
+                if routine > 0 { Text("\(routine) routine") }
+                if routine > 0 && flagged > 0 { Text("·") }
+                if flagged > 0 {
+                    Text("\(flagged) to look at").foregroundStyle(LinkBrand.amber)
+                }
+            }
+            .fixedSize()
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .help("Click to see each proposal. Routine ones are your own words and contradict nothing you approved.")
+        }
     }
 
     /// Captures whose full proposal list is expanded (keyed by path).
@@ -836,6 +895,11 @@ struct PopoverView: View {
                                     + Text(memory).foregroundStyle(.secondary))
                                     .font(.caption)
                                     .lineLimit(2)
+                                if capture.waiting.count == 1 {
+                                    attentionLabel(first)
+                                } else {
+                                    triageSummary(capture)
+                                }
                             } else if let snippet = capture.snippet, !snippet.isEmpty {
                                 Text(snippet)
                                     .font(.caption)
@@ -891,11 +955,14 @@ struct PopoverView: View {
                                             Text("\(number).")
                                                 .font(.caption2).foregroundStyle(.tertiary)
                                                 .frame(width: 18, alignment: .trailing)
-                                            Text(proposal.memory ?? proposal.title ?? "")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(2)
-                                                .fixedSize(horizontal: false, vertical: true)
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(proposal.memory ?? proposal.title ?? "")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(2)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                attentionLabel(proposal)
+                                            }
                                             Spacer(minLength: 4)
                                             Button("Accept") { store.acceptCapture(capture, index: number) }
                                                 .buttonStyle(.borderless)
@@ -938,7 +1005,7 @@ struct PopoverView: View {
                                 .buttonStyle(.borderedProminent)
                                 .tint(LinkBrand.rust)
                                 .controlSize(.small)
-                                .help("Save the proposal as a memory; it still waits for your review")
+                                .help("Save the proposal as a memory. Accepting it is your review.")
                         }
                         Button {
                             store.openDashboard(path: "/captures")

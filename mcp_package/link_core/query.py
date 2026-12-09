@@ -158,6 +158,10 @@ def _page_provenance(page: Mapping[str, object]) -> dict[str, object]:
     })
 
 
+# Commits after which a recalled claim about code earns a "check it" line.
+OLD_CLAIM_COMMITS = 25
+
+
 def _mark_stale_paths(
     compact: list[dict[str, object]],
     raw: Iterable[Mapping[str, object]],
@@ -185,11 +189,24 @@ def _mark_stale_paths(
     if not checker.is_repo:
         return
     by_name = {str(item.get("name") or ""): item for item in compact}
+    from .commit_pin import commits_since
+    from .staleness import repo_identity
+    identity: set[str] | None = None
+    ages: dict[str, int | None] = {}
     # Recall returns slimmed items without the body; read the full record.
     for record in raw:
         item = by_name.get(str(record.get("name") or ""))
         if item is None:
             continue
+        pin = str(record.get("commit") or "")
+        if pin:
+            # How far the code has moved since the claim was made: a note
+            # written 40 commits ago is one to check before acting on.
+            if pin not in ages:
+                identity = identity if identity is not None else repo_identity(checker.root)
+                ages[pin] = commits_since(pin, checker.root, identity=identity)
+            if ages[pin] is not None:
+                item["written_commits_ago"] = ages[pin]
         text = f"{record.get('body') or ''}\n{record.get('context') or ''}"
         anchors = record.get("anchors")
         verdict = checker.verdict(text, anchors=anchors if isinstance(anchors, list) else None)
@@ -620,6 +637,13 @@ def query_link(
             "file, code symbol, script, dependency or setting (see its stale_paths "
             "and their evidence); verify the memory against the current code "
             "before relying on it, and suggest the user review or update it.",
+        )
+    if any(isinstance(age := memory.get("written_commits_ago"), int) and age >= OLD_CLAIM_COMMITS
+           for memory in memories):
+        guidance.append(
+            "written_commits_ago says how many commits this repository has gained since a "
+            "memory was true; when it is large and the memory is about code, check the code "
+            "before relying on it."
         )
     if memories and all(str(memory.get("confidence") or "") == "weak" for memory in memories):
         guidance.insert(

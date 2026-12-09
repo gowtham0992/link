@@ -696,9 +696,10 @@ final class LinkStore: ObservableObject {
                     return String(describing: error)
                 }
             }()
+            let finalFailure = failure
             await MainActor.run {
-                if let failure {
-                    self.lastError = failure
+                if let finalFailure {
+                    self.lastError = finalFailure
                     self.busy = false
                 } else {
                     self.showFlash("Approved once \u{2014} the agent can run exactly that call again in the next 10 minutes.",
@@ -754,6 +755,35 @@ final class LinkStore: ObservableObject {
 
     func restoreMemory(named name: String) {
         act(["restore-memory", name, LinkCLI.workspace], success: "Restored to active memory.")
+    }
+
+    /// Accept every routine proposal in the inbox: what you said, that
+    /// contradicts nothing you approved. Each one is still your click; the
+    /// ones that need a look stay put, with the reason shown.
+    func acceptRoutine(_ inbox: CaptureInbox) {
+        let paths = inbox.captures.filter { ($0.routineCount ?? 0) > 0 }.map(\.path)
+        guard !paths.isEmpty else { return }
+        let total = inbox.routineCount
+        busy = true
+        Task.detached(priority: .userInitiated) {
+            var failure: String?
+            for path in paths {
+                do {
+                    _ = try LinkCLI.run(["accept-capture", path, LinkCLI.workspace, "--routine"])
+                } catch {
+                    failure = String(describing: error)
+                }
+            }
+            let finalFailure = failure
+            await MainActor.run {
+                if let finalFailure {
+                    self.lastError = finalFailure
+                } else {
+                    self.showFlash("Accepted \(total) routine \(total == 1 ? "proposal" : "proposals") \u{2014} the rest need a look.", tone: .success)
+                }
+                self.refresh()
+            }
+        }
     }
 
     /// Accept a capture from a notification banner (path only, first proposal).

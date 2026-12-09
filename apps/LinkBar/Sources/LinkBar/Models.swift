@@ -45,6 +45,20 @@ struct CaptureInbox: Decodable {
             return total + proposals.filter { $0.saved != true }.count
         }
     }
+
+    /// Waiting proposals that are yours and contradict nothing you approved:
+    /// what "Accept routine" saves. Zero from a CLI older than 6.2.
+    var routineCount: Int {
+        captures.reduce(0) { $0 + ($1.routineCount ?? 0) }
+    }
+}
+
+/// Why a proposal deserves a real look before it is accepted (Link 6.2+):
+/// it contradicts a memory, came from something an agent read, or reads
+/// like an injected instruction.
+struct ProposalAttention: Decodable {
+    let kind: String
+    let detail: String
 }
 
 struct ProposalPreview: Decodable {
@@ -54,11 +68,15 @@ struct ProposalPreview: Decodable {
     /// The number `accept --index` takes, and whether it is already memory.
     let index: Int?
     let saved: Bool?
+    let attention: [ProposalAttention]?
 
     enum CodingKeys: String, CodingKey {
-        case title, memory, index, saved
+        case title, memory, index, saved, attention
         case memoryType = "memory_type"
     }
+
+    /// Nothing to check: yours, and contradicts nothing you approved.
+    var isRoutine: Bool { (attention ?? []).isEmpty }
 }
 
 struct CaptureItem: Decodable, Identifiable {
@@ -75,9 +93,11 @@ struct CaptureItem: Decodable, Identifiable {
     /// "web" / "mcp" when the session read outside content (Link 5.0+):
     /// words in the capture may have come from a page or a tool, not you.
     let untrustedInputs: [String]?
+    let routineCount: Int?
 
     enum CodingKeys: String, CodingKey {
         case path, title, project, proposals, snippet
+        case routineCount = "routine_count"
         case decisionTrail = "decision_trail"
         case minedFromUserTurns = "mined_from_user_turns"
         case injectionWarnings = "injection_warnings"

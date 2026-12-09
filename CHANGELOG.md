@@ -6,6 +6,33 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- **The inbox says which proposals need reading.** Approval only protects
+  anything while people read what they approve; asked to approve
+  everything, people stop reading. Each proposal is now either routine
+  (your own words, contradicting nothing you approved) or marked "look
+  first" with the reason: it contradicts a named memory, it came from
+  something an agent read (another agent's store, an imported file, a
+  session that read the web), or it reads like an injected instruction.
+  `lnk accept-capture FILE --routine` accepts only the routine ones, and
+  LinkBar has an **Accept N routine** button and shows "2 routine · 1 to
+  look at" on each capture. Every memory is still your click; this only
+  moves the reading to where it matters.
+- **`--replace`: a proposal that revises a memory replaces it.** Accepting
+  a proposal that contradicts one memory used to stop with "conflict
+  candidate". `lnk accept-capture FILE --index N --replace` archives the old
+  memory with a pointer to the new one, so one version stays live and
+  `explain-memory` still shows what it used to say.
+- **Memories remember the commit they were true at.** A project memory
+  written inside its own checkout, and a capture from an agent session in
+  a repository, record the commit (`commit: <sha>@<root>`; the root commit
+  names the repository without a machine path). Recall in that repository
+  tells the agent `written_commits_ago`, and past 25 commits it is told to
+  check the code before relying on a memory about it. `lnk explain-memory`
+  shows "True at commit abc1234 (written 40 commits ago)". A rewritten
+  commit, or another repository, is not measured at all.
+
 ## [6.1.0] - 2026-12-07
 
 ### Added

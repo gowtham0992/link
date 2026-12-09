@@ -161,6 +161,7 @@ lnk import cursor         # rules files
 lnk import kiro           # Kiro's own memories, one proposal per record
 lnk import codex          # AGENTS.md (minus Link's own section) + Codex's MEMORY.md
 lnk import file --file chatgpt-memories.txt   # anything pasted to a file</code></pre>
+        <p>The inbox marks each proposal routine or <em>look first</em>, with the reason: it contradicts a memory you approved, it came from something an agent read (another agent's store, an imported file, a session that read the web), or it reads like an injected instruction. <code>lnk accept-capture FILE --routine</code> accepts only the routine ones, so your reading goes to the rest. When a proposal revises a memory, <code>--index N --replace</code> archives the old one with a pointer to the new, so only one version stays live.</p>
         <p>Review at bulk speed when a capture is trustworthy: <code>lnk accept-capture FILE --all</code> accepts every proposal (duplicates, conflicts and anything that reads like an injected instruction are skipped and reported by number, never forced), and <code>lnk delete-capture TARGET --all --confirm</code> clears the whole inbox with dismissals recorded.</p>
 
         <h2 id="digest">Weekly Digest</h2>
@@ -301,7 +302,7 @@ lnk propose-memories &lt;file-or-text&gt; [--project slug]
 lnk session-end &lt;file-or-text-or-&gt; [dir] [--project slug] [--limit 3]
 lnk capture-session &lt;file-or-text&gt; [--project slug]
 lnk capture-inbox [--project slug]
-lnk accept-capture &lt;capture&gt; [--index N] [--visibility private|project|team]
+lnk accept-capture &lt;capture&gt; [--index N] [--routine] [--replace] [--visibility private|project|team]
 lnk redact-capture &lt;capture&gt;
 lnk delete-capture &lt;capture&gt; --confirm
 lnk query "task" [--budget micro|small|medium|large] [--project slug]

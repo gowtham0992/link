@@ -27,7 +27,9 @@ from .project_scope import (
 from .consolidate import memory_backlog_summary
 from .files import atomic_write_text
 from .nli import CONTRADICTION_THRESHOLD, ContradictionScorer, load_contradiction_scorer
-from .provenance import add_anchors_to_page
+from .provenance import add_anchors_to_page, anchors_enabled, detect_repo_root
+from .commit_pin import commit_pin
+
 from .enforce_rules import MAX_ENFORCE_RULES, parse_enforce_rule, suggest_enforce_rules
 from .semantic import semantic_confidence_cap, semantic_match_points
 from .security import injected_instruction_warnings, looks_like_password_note, secret_value_warnings
@@ -48,6 +50,20 @@ from .wiki import (
     build_backlinks,
     load_backlinks_index,
 )
+
+
+def _project_commit_pin(project: str) -> str:
+    """The commit a project memory is true at, when it is written inside that project.
+
+    Only a checkout of the memory's own project counts: an MCP server started
+    from another folder would otherwise pin a claim to the wrong history.
+    """
+    if not project or not anchors_enabled():
+        return ""
+    root = detect_repo_root()
+    if root is None or default_project_for_target(root) != project:
+        return ""
+    return commit_pin(root)
 
 
 MEMORY_TYPES = ("preference", "decision", "project", "fact", "note", "procedure")
@@ -792,6 +808,8 @@ def memory_record_from_page(wiki_dir: Path, path: Path, include_body: bool = Tru
         "evidence": str(meta.get("evidence") or ""),
         "origin": str(meta.get("origin") or "").strip(),
         "origin_revision": str(meta.get("origin_revision") or "").strip(),
+        # `<commit>@<root>` the claim was true at (commit_pin.py).
+        "commit": str(meta.get("commit") or "").strip(),
         # file:line anchors added when the memory was written inside a repo
         # (provenance.py); checked by lnk stale and the recall packet.
         "anchors": _frontmatter_string_list(meta.get("anchors")),
@@ -1380,6 +1398,7 @@ def memory_explanation(
             "evidence": record.get("evidence", ""),
             "origin": record.get("origin", ""),
             "origin_revision": record.get("origin_revision", ""),
+            "commit": record.get("commit", ""),
             "imported_from": record.get("imported_from", ""),
             "originally_imported_from": record.get("originally_imported_from", ""),
         },
@@ -2413,6 +2432,9 @@ tags: {yaml_list(tag_values)}
         paths=journal_paths,
     ):
         page = add_anchors_to_page(page, f"{clean_text}\n{clean_context}")
+        pin = _project_commit_pin(clean_project) if scope == "project" else ""
+        if pin:
+            page = update_frontmatter_fields(page, {"commit": f'"{pin}"'})
         if clean_enforce:
             page = update_frontmatter_fields(page, {"enforce": clean_enforce})
         atomic_write_text(page_path, page)
@@ -2983,6 +3005,10 @@ def memory_brief(
 
     guidance = [
         "Use relevant_memories as durable local context before answering or coding.",
+        # Agents follow a stale instruction over the code in front of them
+        # unless told which wins; one sentence of precedence reverses that.
+        "When a memory or instruction file disagrees with the current code, the code wins: "
+        "follow the code, say what disagrees, and suggest the user update the memory.",
         # Named for both surfaces: the default MCP surface has no
         # explain_memory or propose_memories tools, so naming those sent
         # agents looking for tools that were not there.

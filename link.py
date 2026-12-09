@@ -248,12 +248,16 @@ from link_core.cli_memory import (
     render_set_memory_visibility_text as _core_render_set_memory_visibility_text,
     render_update_memory_text as _core_render_update_memory_text,
 )
+from link_core.commit_pin import commit_pin as _core_commit_pin, commits_since as _core_commits_since
+from link_core.provenance import detect_repo_root as _core_detect_repo_root
 from link_core.capture import (
     capture_accept_memory_args as _core_capture_accept_memory_args,
     record_memory_provenance as _core_record_memory_provenance,
     capture_accept_payload as _core_capture_accept_payload,
     capture_inbox as _core_capture_inbox,
     capture_proposal_selection as _core_capture_proposal_selection,
+    capture_proposal_source as _core_capture_proposal_source,
+    proposal_attention as _core_proposal_attention,
     capture_records as _core_capture_records,
     capture_proposal_fingerprints as _core_capture_proposal_fingerprints,
     capture_review_summary as _core_capture_review_summary,
@@ -2243,6 +2247,7 @@ def session_end(
     exclude_fingerprints: Collection[str] = (),
     json_output: bool = False,
     untrusted_inputs: list[str] | None = None,
+    commit: str = "",
 ) -> int:
     target = target.expanduser().resolve()
     root = _resolve_link_root(target)
@@ -2268,6 +2273,7 @@ def session_end(
         decision_trail=decision_trail,
         conversation_id=conversation_id,
         untrusted_inputs=untrusted_inputs,
+        commit=commit,
     )
     rel_path = str(capture_record["path"])
     # The raw capture keeps the full session for review context, but memory
@@ -2385,11 +2391,16 @@ def _clear_capture_if_handled(root: Path, wiki_dir: Path, capture_path: object, 
 def _accept_capture_all(
     target: Path, root: Path, wiki_dir: Path, capture: str,
     *, project: str | None, json_output: bool, keep_pending: bool = False,
+    routine_only: bool = False,
 ) -> int:
     """Accept every proposal in one capture; duplicates, conflicts and
     injection-shaped proposals are skipped and reported, never forced.
     Accepting is the person's review: each saved memory is marked reviewed
-    unless they asked to keep it pending."""
+    unless they asked to keep it pending.
+
+    `routine_only` also leaves anything that came from something an agent
+    read (another agent's store, an imported file, outside content) for a
+    look of its own, so one keystroke only ever saves what you said."""
     try:
         selection = _core_capture_proposal_selection(
             root, capture, index=1, project=project,
@@ -2413,12 +2424,28 @@ def _accept_capture_all(
         _core_proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
         for record in _memory_records(wiki_dir)
     }
+    capture_meta = selection.get("meta") if isinstance(selection.get("meta"), dict) else {}
+    try:
+        capture_text = Path(str(selection.get("capture_path"))).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        capture_text = ""
+    from_user = _core_capture_proposal_source(capture_text) is not None
+    live_records = _memory_records(wiki_dir)
     for position, proposal in enumerate(items, start=1):
         # Accepted earlier from this capture (or saved some other way): done,
         # not a duplicate that needs a decision.
         if _core_proposal_fingerprint(_core_memory_summary_line(str(proposal.get("memory") or ""))) in saved_before:
             already += 1
             continue
+        if routine_only:
+            attention = _core_proposal_attention(
+                proposal, records=live_records, meta=capture_meta,
+                mined_from_user_turns=from_user, project=str(selection.get("project") or ""),
+            )
+            if attention:
+                skipped.append({"index": position, "title": str(proposal.get("title") or ""),
+                                "reason": "; ".join(item["detail"] for item in attention)})
+                continue
         # One keystroke must never turn an injection-shaped proposal into
         # memory: it waits for a look and an --index accept, like a conflict.
         labels = proposal.get("injection_warnings")
@@ -2511,15 +2538,18 @@ def accept_capture(
     accept_all: bool = False,
     keep_pending: bool = False,
     json_output: bool = False,
+    routine: bool = False,
+    replace: bool = False,
 ) -> int:
     target = target.expanduser().resolve()
     root = _resolve_link_root(target)
     wiki_dir = _resolve_wiki_dir(target)
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
-    if accept_all:
+    if accept_all or routine:
         return _accept_capture_all(target, root, wiki_dir, capture, project=project,
-                                   json_output=json_output, keep_pending=keep_pending)
+                                   json_output=json_output, keep_pending=keep_pending,
+                                   routine_only=routine)
     try:
         selection = _core_capture_proposal_selection(
             root,
@@ -2577,7 +2607,37 @@ def accept_capture(
         trigger=str(memory_args.get("trigger") or "") or None,
         context=str(memory_args.get("context") or "") or None,
     )
+    replaced = ""
+    candidates = result.get("conflict_candidates")
+    if replace and result.get("conflict") and isinstance(candidates, list) and len(candidates) == 1:
+        # The proposal revises one memory: the old claim is archived with
+        # lineage instead of being left live beside the new one. More than
+        # one candidate is a call --replace cannot make for you.
+        replaced = str(candidates[0].get("name") or "")
+        try:
+            result = _write_memory_page(
+                target,
+                str(memory_args["text"]),
+                title=str(memory_args["title"]),
+                memory_type=str(memory_args["memory_type"]),
+                scope=str(memory_args["scope"]),
+                visibility=str(memory_args["visibility"] or "") or None,
+                tags=memory_args["tags"] if isinstance(memory_args["tags"], str) else None,
+                source=str(memory_args["source"]),
+                allow_duplicate=allow_duplicate,
+                allow_conflict=False,
+                project=str(memory_args["project"]),
+                trigger=str(memory_args.get("trigger") or "") or None,
+                context=str(memory_args.get("context") or "") or None,
+                supersedes=replaced,
+            )
+        except ValueError as exc:
+            # An enforced rule is retired on purpose, never as a side effect.
+            print(str(exc), file=sys.stderr)
+            return 1
     payload = _core_capture_accept_payload(selection, result)
+    if replaced and result.get("created"):
+        payload["replaced"] = replaced
     if result.get("created"):
         payload["provenance"] = _core_record_memory_provenance(root, str(result.get("path") or ""), selection)
         payload["reviewed"] = False if keep_pending else _review_accepted_memory(target, str(result.get("name")))
@@ -3204,6 +3264,10 @@ def explain_memory(target: Path, identifier: str, json_output: bool = False) -> 
     except ValueError as exc:
         print(f"Could not explain memory: {exc}", file=sys.stderr)
         return 1
+    provenance = explanation.get("provenance")
+    if isinstance(provenance, dict) and provenance.get("commit"):
+        # Read from the checkout you are in; another repository cannot say.
+        provenance["commits_since"] = _core_commits_since(provenance["commit"], _core_detect_repo_root())
 
     if json_output:
         print(json.dumps(explanation, indent=2))
@@ -3775,10 +3839,12 @@ def _hook_session_end(
     except OSError:
         pass
     project_name = project
-    if not project_name:
-        project_dir = _hook_project_dir(hook_event)
-        if project_dir:
-            project_name = _default_project(Path(project_dir))
+    project_dir = _hook_project_dir(hook_event)
+    if not project_name and project_dir:
+        project_name = _default_project(Path(project_dir))
+    # What the session's claims were true at; read now, while HEAD is still
+    # the commit the session worked on.
+    session_commit = _core_commit_pin(_core_detect_repo_root(Path(project_dir))) if project_dir else ""
     # Only store a capture when the user's turns produced memory-worthy
     # candidates; otherwise every session would add review-inbox noise.
     wiki_dir = _resolve_wiki_dir(target)
@@ -3852,6 +3918,7 @@ def _hook_session_end(
         conversation_id=conversation_id,
         exclude_fingerprints=dismissed | set(pending),
         untrusted_inputs=untrusted,
+        commit=session_commit,
     )
     if code == 0:
         try:
