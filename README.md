@@ -237,7 +237,7 @@ memory you own, delivered through every one of those standards:
 | MCP | `link-mcp` serves recall, remember and review to any MCP client |
 | AGENTS.md | `lnk compile` writes your reviewed memories into it (and CLAUDE.md, GEMINI.md, Copilot, Cursor, Windsurf and Kiro rules); `lnk stale --instructions` checks it against the code |
 | Agent Skills | approved procedures become `.agents/skills/<name>/SKILL.md`, which Codex, Cursor, Gemini CLI, Copilot and others load, plus `.claude/skills` for Claude Code |
-| Agent Plugins | this repository is a plugin: `plugin.json`, `mcp.json` and the bundled `skills/` |
+| Agent Plugins | this repository is a plugin: `plugin.json`, `mcp.json` and the bundled `skills/` (its MCP server is the `link-mcp` command: `pipx install link-mcp`; `lnk setup` wires agents without it) |
 
 The memory itself stays plain Markdown files on your disk, readable
 without Link. Switching agents means pointing the new one at the same

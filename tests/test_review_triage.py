@@ -233,6 +233,17 @@ class CommitPinTests(unittest.TestCase):
         capture = next((self.target / "raw/memory-captures").glob("*.md")).read_text()
         self.assertIn(f'commit: "{commit_pin(self.repo)}"', capture)
 
+    def test_session_end_without_a_hook_pins_from_the_checkout(self):
+        os.chdir(self.repo)
+        _, out, _ = run(link_cli.session_end, self.target, "We decided the shop deploys from tags.",
+                        project="shop", json_output=True)
+        capture = (self.target / json.loads(out)["path"]).read_text()
+        self.assertIn(f'commit: "{commit_pin(self.repo)}"', capture)
+        # Another project's session from this checkout is not pinned to it.
+        _, out, _ = run(link_cli.capture_session, self.target, "We decided billing deploys on Fridays.",
+                        project="billing", json_output=True)
+        self.assertNotIn("commit:", (self.target / json.loads(out)["path"]).read_text())
+
     def test_a_capture_pin_reaches_the_memory_it_becomes(self):
         pin = commit_pin(self.repo)
         fields = memory_provenance({"proposal": {"memory": "Use pnpm."}, "meta": {"commit": pin}})

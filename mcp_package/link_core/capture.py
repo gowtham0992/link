@@ -13,6 +13,7 @@ from .frontmatter import frontmatter_string, parse_frontmatter, update_frontmatt
 from .log import utc_timestamp
 from .mcp_verify import display_command
 from .memory import (
+    _project_commit_pin,
     imported_memory_fingerprint,
     imported_memory_proposals,
     memory_conflict_candidates,
@@ -310,6 +311,12 @@ def write_session_capture(
     source_value = redact(source_value)
     captured_at = timestamp or utc_timestamp()
     project_name = normalize_project(project)
+    # Agents without a session-end hook end through the CLI or MCP from the
+    # project's checkout: pin those too, when this is that project's checkout.
+    # An import was true wherever it was kept, not at this checkout.
+    if not parse_pin(commit) and project_name and not imported_from and imported_memories is None \
+            and source_type != "import":
+        commit = _project_commit_pin(project_name)
     capture_name = capture_title(
         notes,
         source_value,
