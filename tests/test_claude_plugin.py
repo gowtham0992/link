@@ -28,6 +28,14 @@ class PluginFolderTests(unittest.TestCase):
     def test_the_generated_copy_is_current_and_within_the_directorys_limits(self):
         self.assertEqual(build_claude_plugin.problems(), [], "run: python3 scripts/build_claude_plugin.py")
 
+    def test_every_command_the_readme_offers_is_in_the_folder(self):
+        # An ignore rule once kept a skill out of git: source and copy still
+        # agreed, so only the names the README promises show it.
+        offered = set(re.findall(r"/link:([a-z-]+)", (PLUGIN / "README.md").read_text(encoding="utf-8")))
+        self.assertEqual(offered, {"checkup", "review"})
+        for name in offered:
+            self.assertTrue((PLUGIN / "skills" / name / "SKILL.md").is_file(), name)
+
     def test_hooks_match_what_setup_installs(self):
         hooks = json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
         installed = {event: (group.get("matcher"), group["hooks"][0]) for event, (group,) in hooks.items()}
