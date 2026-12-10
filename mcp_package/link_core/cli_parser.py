@@ -45,7 +45,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
     ("Utilities", (
         "version", "benchmark", "wins", "receipt", "profile", "rebuild-index",
-        "rebuild-backlinks", "query-link", "stale", "folder",
+        "rebuild-backlinks", "query-link", "stale", "checkup", "folder",
     )),
 )
 
@@ -622,6 +622,16 @@ def build_cli_parser(
     folder_cmd.add_argument("--trusted", default=None, metavar="FOLDER", help="trust this folder again")
     folder_cmd.add_argument("--json", action="store_true", help="machine-readable result")
 
+    checkup_cmd = sub.add_parser(
+        "checkup",
+        help="what your agents already remember here, and what is wrong with it (needs no setup, changes nothing)",
+    )
+    checkup_cmd.add_argument("--repo", default=".", help="repository to check (default: current directory)")
+    checkup_cmd.add_argument("--all", action="store_true", dest="every_project",
+                             help="also read Claude Code's memory for every other project on this machine")
+    checkup_cmd.add_argument("--limit", type=int, default=20, help="findings to print")
+    checkup_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+
     stale_cmd = sub.add_parser(
         "stale",
         help="list memories that name repository paths git no longer has",
@@ -1148,6 +1158,9 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
     if command == "folder":
         return handlers["folder"](Path(args.target), untrusted=args.untrusted, trusted=args.trusted,
                                   json_output=bool(args.json))
+    if command == "checkup":
+        return handlers["checkup"](Path(args.repo), every_project=bool(args.every_project), limit=int(args.limit),
+                                   json_output=bool(args.json))
     if command == "stale":
         return handlers["stale"](Path(args.target), repo=Path(args.repo), json_output=bool(args.json),
                                  instructions=bool(args.instructions), wiki=bool(args.wiki),

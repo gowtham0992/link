@@ -515,6 +515,7 @@ def evaluate_tool_call(
     repo_root: Path | None = None,
     context_path: str | None = None,
     protected: Iterable[Path] = (),
+    guard_review: bool = False,
 ) -> dict[str, object] | None:
     """The decision for a tool call under the reviewed rules, or None to stay out of the way.
 
@@ -523,6 +524,8 @@ def evaluate_tool_call(
     and write, so path rules hold for `cat .env` and `> migrations/x.sql` too.
     While any rule is active, writing Link's own memory files from a tool
     asks first: editing a rule out by hand would skip the review it needs.
+    `guard_review` asks for that, and for Link's approval commands, with no
+    rule saved at all (_review_step_decision).
     """
     calls = tool_calls(event)
     if not calls:
@@ -596,9 +599,10 @@ def evaluate_tool_call(
     # rule change or a memory edit through with it.
     roots = list(protected)
     guards: list[Mapping[str, object]] = []
-    if rules and any(is_link_governance(words) for words in commands):
+    if (rules or guard_review) and any(is_link_governance(words) for words in commands):
         guards.append({
-            "name": "link-governance", "title": "Only the person approves, clears or retires rules",
+            "name": "link-governance", "title": "Only the person approves, clears or retires rules" if rules
+            else "Only the person approves, changes or deletes a memory",
             "action": "ask", "kind": "command", "pattern": "lnk review-memory|enforce|archive-memory|approve|...",
         })
     # A path Link resolved, under its files, is a definite write; a path through a variable it cannot
@@ -607,9 +611,11 @@ def evaluate_tool_call(
     # that through once.
     resolved = [target for target in writes if "$" not in target and "`" not in target]
     unresolved = [target for target in writes if "$" in target or "`" in target]
-    if rules and roots and any(in_time() and _under(target, roots, base, tree=target in trees) for target in resolved):
+    if (rules or guard_review) and roots and any(
+            in_time() and _under(target, roots, base, tree=target in trees) for target in resolved):
         guards.append({
-            "name": "link-memory-files", "title": "Link memory and approval files change only through Link",
+            "name": "link-memory-files", "title": "Link memory and approval files change only through Link" if rules
+            else "Memory files change through Link's review, not by hand",
             "action": "ask", "kind": "write", "pattern": "<Link memories and .link-cache>/**",
         })
     # A command Link cannot read (`eval "$c"`, an encoded PowerShell command)
@@ -643,8 +649,11 @@ def evaluate_tool_call(
         f"Link: this {rule_kind} {verb} under a reviewed memory - \"{first.get('title')}\" ({first.get('name')}), "
         f"rule \"{first.get('action')} {rule_kind}: {first.get('pattern')}\"."
     )
+    if not rules:  # no memory carries a rule: this is the review step itself
+        reason = f"Link: {first.get('title')}."
     if decision == "ask":
-        reason += " If the person approves, go ahead; otherwise follow the memory."
+        reason += " If the person approves, go ahead; otherwise follow the memory." if rules \
+            else " If they say yes here, go ahead; otherwise leave it."
     else:
         reason += " Do not work around it; tell the person, who can edit the memory if it no longer holds."
     return {
@@ -958,7 +967,7 @@ def pre_tool_reply(target: Path, event: Mapping[str, object], *, project: str | 
         return render_reply(None, emit, event)
     index = load_hook_index(wiki_dir, root)
     if not index.get("rules"):
-        return render_reply(None, emit, event)
+        return render_reply(_review_step_decision(index, event, wiki_dir, root, emit), emit, event)
     project_dir, project_name = hook_project_dir(event), project or ""
     try:
         project_dir = project_dir or _target_dir(event)
@@ -988,6 +997,33 @@ def pre_tool_reply(target: Path, event: Mapping[str, object], *, project: str | 
     except Exception as exc:  # a receipt that cannot be written must not undo the decision
         print(f"Link could not record this decision: {exc}", file=sys.stderr)
     return render_reply(None if verdict == "approved" else decision, emit, event)
+
+
+def _review_step_decision(index: Mapping[str, object], event: Mapping[str, object], wiki_dir: Path, root: Path,
+                          emit: str) -> dict[str, object] | None:
+    """With no rules saved: ask before an agent approves, changes or deletes a memory itself.
+
+    "Nothing is saved until you say yes" cannot rest on the agent's manners:
+    in an auto-approving session it could accept its own proposals unseen.
+    Only where the agent can put the question to the person. One that cannot
+    ask would have to refuse a command the person just agreed to in chat.
+
+    Most calls never mention Link, so they are let go on a text search.
+    """
+    if not can_ask(emit, event):
+        return None
+    try:
+        text = json.dumps(event.get("tool_input") or event, ensure_ascii=False, default=str)
+        if not any(word in text for word in (*GOVERNANCE_COMMANDS, "-memory", "memories")):
+            return None
+        project_dir = hook_project_dir(event) or _target_dir(event)
+        return evaluate_tool_call(
+            index, event, project="", repo_root=None, context_path=project_dir or None,
+            protected=[wiki_dir / "memories"], guard_review=True,
+        )
+    except Exception as exc:  # no rule is in force: an unreadable call goes ahead, as it always has
+        print(f"Link pre-tool hook could not read this call: {exc}", file=sys.stderr)
+        return None
 
 
 def _unreadable_call(event: Mapping[str, object]) -> dict[str, object]:

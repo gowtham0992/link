@@ -1,0 +1,14 @@
+{
+  "name": "link",
+  "displayName": "Link",
+  "version": "6.1.0",
+  "description": "Memory you review. Sessions start with what you decided, end by proposing what to keep, and nothing is saved until you say yes. Local Markdown files, shared with your other agents.",
+  "author": {
+    "name": "Gowtham Sarveswaran",
+    "url": "https://github.com/gowtham0992"
+  },
+  "homepage": "https://gowtham0992.github.io/link/",
+  "repository": "https://github.com/gowtham0992/link",
+  "license": "MIT",
+  "keywords": ["memory", "context", "review", "local-first", "agents"]
+}

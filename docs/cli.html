@@ -210,6 +210,20 @@ lnk compile --global</code></pre>
         </ul>
         <p>Over MCP it is <code>admin(action="compile", arguments="{&quot;repo&quot;: &quot;/path/to/repo&quot;}")</code>. It returns a preview with the diff; add <code>&quot;write&quot;: true</code> after the user approves.</p>
 
+        <h2 id="checkup">Check What Agents Already Remember</h2>
+        <pre><code>lnk checkup
+lnk checkup --repo ~/code/shop --json
+lnk checkup --all</code></pre>
+        <p><code>lnk checkup</code> reads the memory Claude Code and Codex keep by themselves, next to the instruction files in this repository. It needs no Link workspace, changes nothing and makes no network call. It reports:</p>
+        <ul>
+          <li><strong>Not loaded:</strong> lines of Claude Code's <code>MEMORY.md</code> past the 200 lines or 25 KB it loads, index lines whose file is gone, and memory files the index never mentions.</li>
+          <li><strong>Stale:</strong> lines naming something git shows this repository once had and no longer does.</li>
+          <li><strong>Contradicts and duplicate:</strong> two files that seem to say opposite things, or a memory that repeats an instruction file. Word rules find these, so read both lines first.</li>
+          <li><strong>Secret:</strong> secret-looking values, by file and line. The value is never printed.</li>
+          <li><strong>Did you say this?</strong> lines that let agents act without asking. Check that they came from you.</li>
+        </ul>
+        <p><code>--all</code> also reads Claude Code's memory for every other project on this machine. To bring these memories under review, run <code>lnk import claude-code</code> or <code>lnk import codex</code>.</p>
+
         <h2 id="instructions">Check Instruction Files</h2>
         <pre><code>lnk stale ~/link --repo . --instructions
 lnk stale ~/link --repo . --instructions --json</code></pre>

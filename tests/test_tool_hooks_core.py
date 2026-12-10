@@ -206,6 +206,22 @@ class RuleTests(_Store):
                                               protected=[self.wiki / "memories"])
                 self.assertEqual(decision["decision"], "ask")
 
+    def test_the_review_step_is_asked_about_with_no_rules_saved(self):
+        from link_core.tool_hooks import pre_tool_reply
+
+        def reply(emit="text", **event):
+            return pre_tool_reply(self.base, {"cwd": str(self.base), **event}, project=None, emit=emit, environ={}).stdout
+
+        accept = {"tool_name": "Bash", "tool_input": {"command": "lnk accept-capture raw/memory-captures/a.md --all"}}
+        page = {"tool_name": "Write", "tool_input": {"file_path": str(self.wiki / "memories/x.md"), "content": "x"}}
+        for event in (accept, page):
+            self.assertIn('"permissionDecision": "ask"', reply(**event))
+        for command in ("ls", "lnk capture-inbox", "lnk query memories", 'git commit -m "fix accept-capture"',
+                        'eval "$(ssh-agent -s)" # memories'):
+            self.assertEqual(reply(tool_name="Bash", tool_input={"command": command}).strip(), "", command)
+        # Codex cannot ask: refusing would block what the person just agreed to in chat.
+        self.assertNotIn("deny", reply(emit="codex", **accept))
+
     def test_a_hand_edit_to_a_nested_memory_refreshes_the_index(self):
         nested = self.wiki / "memories" / "team"
         nested.mkdir()

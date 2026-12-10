@@ -191,6 +191,9 @@ def check_version_consistency(findings: list[str]) -> str | None:
         "mcp_package/link_core/version.py": core_version,
         "mcp_package/server.json": server_version,
     }
+    claude_plugin = Path("plugins/link/.claude-plugin/plugin.json")
+    if claude_plugin.exists():
+        versions[str(claude_plugin)] = json.loads(claude_plugin.read_text(encoding="utf-8")).get("version")
     if Path("plugin.json").exists():
         versions["plugin.json"] = json.loads(Path("plugin.json").read_text(encoding="utf-8")).get("version")
     check_version_values(findings, versions, package_versions)

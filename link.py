@@ -1758,6 +1758,19 @@ def folder(
     return 0
 
 
+def checkup(repo: Path = Path("."), *, every_project: bool = False, limit: int = 20, json_output: bool = False) -> int:
+    """What agents already remember here, and what is wrong with it. No workspace needed; reads only."""
+    from link_core.checkup import render_checkup_text, run_checkup
+
+    folder = repo.expanduser().resolve()
+    report = run_checkup(_core_detect_repo_root(folder) or folder, every_project=every_project)
+    if json_output:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        _print_text(render_checkup_text(report, limit=max(1, limit)))
+    return 0
+
+
 def stale(target: Path, *, repo: Path = Path("."), json_output: bool = False, instructions: bool = False,
           wiki: bool = False, imports: bool = False) -> int:
     """Report memories that name repository paths git no longer has.
@@ -5764,6 +5777,7 @@ def main(argv: list[str] | None = None) -> int:
             "rebuild-index": rebuild_index,
             "rebuild-backlinks": rebuild_backlinks,
             "stale": stale,
+            "checkup": checkup,
             "folder": folder,
             "compile": compile_memories,
             "receipt": receipt,

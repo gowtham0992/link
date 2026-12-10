@@ -31,7 +31,16 @@ SKILL_FIELDS = {"name", "description", "license", "compatibility", "metadata", "
 
 
 def assert_valid_skill(test: unittest.TestCase, path: Path) -> None:
-    meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    # Link's own frontmatter reader is forgiving; YAML is not. An unquoted
+    # ": " in a value breaks the block, and agents then drop the skill's name
+    # and description without a word.
+    for line in text.split("---")[1].splitlines():
+        value = line.partition(": ")[2].strip()
+        if not value.startswith(("\"", "'")):
+            test.assertNotIn(": ", value, f"{path}: quote this value: {line}")
+            test.assertNotIn(" #", value, f"{path}: quote this value: {line}")
+    meta, _ = parse_frontmatter(text)
     test.assertLessEqual(set(meta), SKILL_FIELDS, path)
     test.assertRegex(str(meta.get("name")), SKILL_NAME, path)
     test.assertEqual(meta.get("name"), path.parent.name, f"{path}: name must match its directory")

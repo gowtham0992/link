@@ -47,6 +47,19 @@ brew install gowtham0992/link/link   # or: pip install link-mcp
 lnk setup                            # wires every agent it finds
 ```
 
+Only use Claude Code? The plugin needs no package, just `python3`:
+
+```bash
+claude plugin marketplace add gowtham0992/link
+claude plugin install link@link-memory
+```
+
+Want to look before you set anything up? `lnk checkup` (`/link:checkup` in
+the plugin) shows what your agents already remember about the repository you
+are in and what is wrong with it: memory past the part of `MEMORY.md` Claude
+Code loads, lines about files that are gone, rules that contradict each
+other, secret-looking values. It changes nothing.
+
 Then work normally. Tell an agent "remember that we deploy on Tuesdays",
 approve it once, and every other agent recalls it in a new session tomorrow.
 

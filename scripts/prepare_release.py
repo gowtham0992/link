@@ -13,10 +13,14 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_claude_plugin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -306,6 +310,10 @@ def prepare_release(
     if not dry_run:
         for path, text in updates.items():
             path.write_text(text, encoding="utf-8")
+        if (root / build_claude_plugin.TEMPLATE).is_dir():
+            # The Claude Code plugin carries a copy of the runtime and its
+            # version: people get an update only when that version moves.
+            build_claude_plugin.build(root)
     return changed
 
 

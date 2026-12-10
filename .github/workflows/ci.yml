@@ -77,6 +77,18 @@ jobs:
         if: matrix.python-version == '3.12'
         run: python scripts/smoke_http_viewer.py
 
+  # The Claude Code plugin runs on whatever python3 the machine has, which on
+  # a Mac is Apple's 3.9: older than the link-mcp package supports.
+  claude-plugin:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the plugin with the system Python
+        run: |
+          /usr/bin/python3 --version
+          /usr/bin/python3 -m unittest tests.test_claude_plugin tests.test_checkup
+
   windows-smoke:
     runs-on: windows-latest
     steps:
