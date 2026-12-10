@@ -65,6 +65,11 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **Hooks read events as UTF-8 on Windows.** They used the system code
+  page, so a prompt or a folder name outside it arrived garbled.
+- **`lnk` in a repository with its own `wiki/` folder uses your
+  workspace.** Any folder called `wiki` used to count as Link's, so
+  commands run there read and wrote the repository's.
 - **The bundled `link-memory` skill keeps its name and description.** Its
   frontmatter was not valid YAML, so strict readers, Claude Code among
   them, loaded the skill without either.

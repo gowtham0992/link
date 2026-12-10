@@ -21,12 +21,15 @@ secret's value is never part of a finding: reports get pasted into issues.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from urllib.parse import unquote
 
 from .agent_instructions import codex_home
+from .approvals import printable
 from .instruction_lint import _same_rule, claim_lines, contradiction_findings, lint_instructions, stale_findings_for, \
     user_owned_lines
 from .memory import significant_memory_tokens
@@ -42,7 +45,7 @@ KIND_LABELS = {
     "secret": "SECRET", "injection": "DID YOU SAY THIS?", "unread": "NOT LOADED", "stale": "STALE",
     "contradiction": "CONTRADICTS", "duplicate": "DUPLICATE",
 }
-_INDEX_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+\.md)\)")
+_INDEX_LINK = re.compile(r"\[[^\]]*\]\((?:<([^>]+\.md)(?:#[^>]*)?>|([^)\s]+\.md)(?:#[^)\s]*)?)\)")
 _INDEX = "MEMORY.md"
 # A rule is short. A memory's longer paragraphs are notes about one moment
 # ("5.0 shipped from develop...", "6.0 is planned as..."), and two of those
@@ -74,6 +77,17 @@ def project_memory_dirs(repo: Path, home: Path) -> list[Path]:
         roots.append(Path(common).parent)
     projects = claude_home(home) / "projects"
     found: list[Path] = []
+    # The person may keep it elsewhere. Only their own settings are read: a
+    # repository's could point this at any folder on the machine.
+    try:
+        settings = json.loads(_read(claude_home(home) / "settings.json") or "{}")
+        configured = settings.get("autoMemoryDirectory") if isinstance(settings, dict) else None
+    except ValueError:
+        configured = None
+    if isinstance(configured, str) and configured.startswith(("/", "~/")):
+        chosen = home / configured[2:] if configured.startswith("~/") else Path(configured)
+        if chosen.is_dir():
+            found.append(chosen)
     for root in roots:
         for spelling in (root, root.resolve()):
             folder = projects / re.sub(r"[^A-Za-z0-9]", "-", str(spelling)) / "memory"
@@ -82,12 +96,17 @@ def project_memory_dirs(repo: Path, home: Path) -> list[Path]:
     return found
 
 
+def _excerpt(text: str) -> str:
+    """A line as a report may show it: no secret, no escape sequence that rewrites the terminal."""
+    return printable(redact_secret_values(text.strip())[0])[:240]
+
+
 def _finding(kind: str, file: Path, line: int | None, reason: str, text: str = "",
              other_text: str = "") -> dict[str, object]:
-    finding: dict[str, object] = {"kind": kind, "file": str(file), "line": line, "reason": reason,
-                                  "text": redact_secret_values(text.strip())[0][:240]}
+    finding: dict[str, object] = {"kind": kind, "file": str(file), "line": line, "reason": printable(reason),
+                                  "text": _excerpt(text)}
     if other_text:
-        finding["other_text"] = redact_secret_values(other_text.strip())[0][:240]
+        finding["other_text"] = _excerpt(other_text)
     return finding
 
 
@@ -102,7 +121,7 @@ def loaded_index_lines(text: str) -> int:
     return min(len(lines), INDEX_MAX_LINES)
 
 
-def index_findings(folder: Path) -> list[dict[str, object]]:
+def index_findings(folder: Path, repo: Path | None = None) -> list[dict[str, object]]:
     """Memory Claude Code wrote down and will not see at session start."""
     index = folder / _INDEX
     text = _read(index)
@@ -116,12 +135,17 @@ def index_findings(folder: Path) -> list[dict[str, object]]:
             f"Claude Code loads the first {loaded} lines of this index; "
             f"{len(hidden)} more {'is' if len(hidden) == 1 else 'are'} never in the session", hidden[0]))
     for number, line in enumerate(lines, start=1):
-        for target in _INDEX_LINK.findall(line):
-            if "://" not in target and not (folder / target).is_file():
+        for bracketed, plain in _INDEX_LINK.findall(line):
+            target = unquote(bracketed or plain)
+            # An index may also point into the repository it is about.
+            if "://" not in target and not any((base / target).is_file() for base in (folder, repo) if base):
                 findings.append(_finding("unread", index, number, f"points at {target}, which does not exist", line))
     for page in sorted(folder.glob("*.md")):
-        if page.name != _INDEX and page.name not in text:
-            findings.append(_finding("unread", page, None, "not listed in MEMORY.md, so no session knows it is there"))
+        # Listed by file name or by bare name ("[[deploys]]", "deploys: how we ship").
+        named = re.search(rf"(?<![\w-]){re.escape(page.stem)}(?![\w-])", unquote(text))
+        if page.name != _INDEX and not named:
+            findings.append(_finding("unread", page, None,
+                                     "not mentioned in MEMORY.md, the only memory file loaded at session start"))
     return findings
 
 
@@ -216,7 +240,7 @@ def run_checkup(
         if not pages and not (folder / _INDEX).is_file():
             continue
         sources.append({"agent": "Claude Code", "what": "auto memory", "path": str(folder), "count": len(pages)})
-        findings.extend(index_findings(folder))
+        findings.extend(index_findings(folder, repo if folder in here else None))
         for page in [folder / _INDEX, *pages]:
             lines = _body_lines(_read(page))
             findings.extend(content_findings(page, lines))

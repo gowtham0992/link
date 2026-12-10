@@ -1763,6 +1763,9 @@ def checkup(repo: Path = Path("."), *, every_project: bool = False, limit: int =
     from link_core.checkup import render_checkup_text, run_checkup
 
     folder = repo.expanduser().resolve()
+    if not folder.is_dir():
+        print(f"lnk checkup: {folder} is not a folder", file=sys.stderr)
+        return 2
     report = run_checkup(_core_detect_repo_root(folder) or folder, every_project=every_project)
     if json_output:
         print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -4082,7 +4085,10 @@ def run_agent_hook(
     explain: bool = False,
 ) -> int:
     """Run an installed agent session hook; never fail the agent session."""
+    from link_core.tool_hooks import use_utf8_streams
+
     target = target.expanduser().resolve()
+    use_utf8_streams()
     hook_event = _read_hook_stdin()
     try:
         if event in {"session-start", "session-end", "prompt-check", "post-tool"}:
@@ -5633,6 +5639,12 @@ _WORKSPACE_COMMANDS = {
 }
 
 
+def _is_link_workspace(folder: Path) -> bool:
+    """A folder with Link's wiki in it, not just any repository with a wiki/ of its own."""
+    wiki = folder / "wiki"
+    return any((wiki / name).exists() for name in ("memories", "_link_schema.json", "_backlinks.json"))
+
+
 def _default_workspace() -> Path:
     return Path(os.environ.get("LINK_WORKSPACE") or (Path.home() / "link")).expanduser()
 
@@ -5670,7 +5682,7 @@ def _apply_default_workspace(args) -> None:
         return
     if getattr(args, "target", None) != ".":
         return
-    if (Path.cwd() / "wiki").exists():
+    if _is_link_workspace(Path.cwd()):
         return
     workspace = _default_workspace()
     if (workspace / "wiki").exists():

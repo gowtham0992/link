@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -84,6 +85,50 @@ class PluginHookTests(unittest.TestCase):
     def lnk(self, *args: str) -> str:
         return self.run_file(str(self.plugin / "bin/lnk"), *args)
 
+    def wait_for_capture(self) -> str:
+        """The capture is written by a process that outlives the hook."""
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            captures = json.loads(self.lnk("capture-inbox", "--json"))["captures"]
+            if captures:
+                return captures[0]["path"]
+            time.sleep(0.2)
+        self.fail("session end left no capture")
+
+    def test_a_usage_error_never_blocks_the_prompt(self):
+        self.hook("session-start", source="startup")
+        done = subprocess.run([sys.executable, str(self.plugin / "link_plugin.py"), "no-such-event"], input="{}",
+                              env=self.env, cwd=str(self.repo), capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, "exit code 2 would make Claude Code block the call")
+
+    def test_events_are_read_as_utf8_whatever_the_system_code_page(self):
+        self.hook("session-start", source="startup")
+        folder = self.base / "caf\u00e9-\u65e5\u672c"
+        folder.mkdir()
+        transcript = folder / "t.jsonl"
+        text = "I prefer small pull requests over big ones. " + "Now fix the login test. " * 12
+        transcript.write_text("\n".join(json.dumps({"type": "user", "message": {"role": "user", "content": part}})
+                                        for part in (text, "Go on with the cart page.", "And the search page.")),
+                              encoding="utf-8")
+        self.env.pop("PYTHONUTF8")
+        self.env["PYTHONIOENCODING"] = "cp1252"  # what Windows does to a pipe
+        event = {"cwd": str(self.repo), "session_id": "s", "transcript_path": str(transcript)}
+        done = subprocess.run([sys.executable, str(self.plugin / "link_plugin.py"), "session-end"],
+                              input=json.dumps(event, ensure_ascii=False).encode("utf-8"), env=self.env,
+                              cwd=str(self.repo), capture_output=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.env.update(PYTHONUTF8="1")
+        self.env.pop("PYTHONIOENCODING")
+        self.wait_for_capture()
+
+    def test_lnk_in_a_repository_with_its_own_wiki_uses_the_workspace(self):
+        self.hook("session-start", source="startup")
+        (self.repo / "wiki").mkdir()
+        (self.repo / "wiki/Home.md").write_text("our docs", encoding="utf-8")
+        self.lnk("remember", "We deploy on Tuesdays.")
+        self.assertEqual([p.name for p in (self.repo / "wiki").iterdir()], ["Home.md"])
+        self.assertTrue(list((self.home / "link/wiki/memories").glob("*tuesdays*.md")))
+
     def test_the_first_session_sets_up_and_greets_once(self):
         folder = self.home / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo)) / "memory"
         folder.mkdir(parents=True)
@@ -103,6 +148,7 @@ class PluginHookTests(unittest.TestCase):
                                                      "Now fix the login test, then look at why the cart page is slow on "
                                                      "phones and tell me what you would change first and why.")), encoding="utf-8")
         self.hook("session-end", transcript_path=str(transcript))
+        self.wait_for_capture()
         memories = self.home / "link/wiki/memories"
         self.assertEqual([p for p in memories.glob("*.md") if "tagged" in p.read_text(encoding="utf-8")], [])
         capture = json.loads(self.lnk("capture-inbox", "--json"))["captures"][0]["path"]
@@ -131,9 +177,10 @@ class PluginHookTests(unittest.TestCase):
 
     def test_a_folder_that_is_not_links_is_left_alone(self):
         (self.home / "link").mkdir()
-        (self.home / "link/notes.txt").write_text("mine", encoding="utf-8")
+        (self.home / "link/wiki").mkdir()
+        (self.home / "link/wiki/notes.txt").write_text("mine", encoding="utf-8")
         self.assertIn("left alone", json.loads(self.hook("session-start", source="startup"))["systemMessage"])
-        self.assertEqual([p.name for p in (self.home / "link").iterdir()], ["notes.txt"])
+        self.assertEqual([p.name for p in (self.home / "link").rglob("*")], ["wiki", "notes.txt"])
         for event in ("prompt-check", "pre-tool", "post-tool", "session-end"):
             self.assertEqual(self.hook(event, prompt="x", tool_name="Bash", tool_input={"command": "ls"}), "")
 

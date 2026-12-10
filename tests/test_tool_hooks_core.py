@@ -214,8 +214,10 @@ class RuleTests(_Store):
 
         accept = {"tool_name": "Bash", "tool_input": {"command": "lnk accept-capture raw/memory-captures/a.md --all"}}
         page = {"tool_name": "Write", "tool_input": {"file_path": str(self.wiki / "memories/x.md"), "content": "x"}}
-        for event in (accept, page):
-            self.assertIn('"permissionDecision": "ask"', reply(**event))
+        respelt = [{"tool_name": "Bash", "tool_input": {"command": command}} for command in (
+            "lnk acc''ept-capture x", "lnk accept\\-capture x", f"rm -rf {self.wiki}", f"cd {self.wiki} && rm -rf memories")]
+        for event in (accept, page, *respelt):
+            self.assertIn('"permissionDecision": "ask"', reply(**event), event)
         for command in ("ls", "lnk capture-inbox", "lnk query memories", 'git commit -m "fix accept-capture"',
                         'eval "$(ssh-agent -s)" # memories'):
             self.assertEqual(reply(tool_name="Bash", tool_input={"command": command}).strip(), "", command)

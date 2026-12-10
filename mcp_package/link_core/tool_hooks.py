@@ -28,6 +28,7 @@ from __future__ import annotations
 import fnmatch
 import functools
 import hashlib
+import contextlib
 import json
 import os
 import re
@@ -857,6 +858,15 @@ def cached_repo_identity(link_root: Path, repo_root: Path) -> set[str]:
 TOOL_HOOK_EVENTS = ("pre-tool", "post-tool")
 
 
+def use_utf8_streams() -> None:
+    """Agents pipe hook events as UTF-8; Windows Python would read them in the system code page."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):  # already read from, or closed
+                reconfigure(encoding="utf-8", errors="replace")
+
+
 def read_hook_event(stream: object) -> dict[str, object]:
     """The agent's hook event JSON from stdin, or {} when none was piped in."""
     if stream is None or getattr(stream, "isatty", lambda: True)():
@@ -1007,15 +1017,12 @@ def _review_step_decision(index: Mapping[str, object], event: Mapping[str, objec
     in an auto-approving session it could accept its own proposals unseen.
     Only where the agent can put the question to the person. One that cannot
     ask would have to refuse a command the person just agreed to in chat.
-
-    Most calls never mention Link, so they are let go on a text search.
+    The call is read as the shell will run it: a search for the command's
+    name would miss `acc''ept-capture` and `rm -rf` on a folder above.
     """
     if not can_ask(emit, event):
         return None
     try:
-        text = json.dumps(event.get("tool_input") or event, ensure_ascii=False, default=str)
-        if not any(word in text for word in (*GOVERNANCE_COMMANDS, "-memory", "memories")):
-            return None
         project_dir = hook_project_dir(event) or _target_dir(event)
         return evaluate_tool_call(
             index, event, project="", repo_root=None, context_path=project_dir or None,
@@ -1169,6 +1176,7 @@ def fast_tool_hook(argv: list[str]) -> int | None:
         index += 1
     if emit not in EMITS:
         return None
+    use_utf8_streams()
     event = read_hook_event(sys.stdin)
     try:
         if event_name == "pre-tool":

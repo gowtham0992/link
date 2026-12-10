@@ -17,6 +17,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -25,10 +26,17 @@ RUNTIME = HERE / "runtime"
 WELCOME_MARK = "welcomed"
 # Seconds the first-run checkup may spend on git history.
 CHECKUP_BUDGET_SECONDS = 3.0
+# session-end again, in a process of its own (see finish_in_background).
+WORKER = "--worker"
 
 
 def workspace() -> Path:
     return Path(os.environ.get("LINK_WORKSPACE") or (Path.home() / "link")).expanduser()
+
+
+def is_workspace(target: Path) -> bool:
+    """Link's own wiki is in there, not just a folder someone called wiki."""
+    return any((target / "wiki" / name).exists() for name in ("memories", "_link_schema.json", "_backlinks.json"))
 
 
 def installed_by_setup(event: str) -> bool:
@@ -56,16 +64,16 @@ def installed_by_setup(event: str) -> bool:
 
 def create_workspace(target: Path) -> str:
     """Make the workspace on first use; "" when ready, else why it was left alone."""
-    if (target / "wiki").is_dir():
+    if is_workspace(target):
         return ""
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+    if target.exists() and (not target.is_dir() or any(item.name != ".DS_Store" for item in target.iterdir())):
         return (f"Link is installed but idle: {target} exists and is not a Link workspace, so it was left alone. "
                 "Set LINK_WORKSPACE to another folder to start.")
     import link
 
     with contextlib.redirect_stdout(io.StringIO()):
         link.init_wiki(target)
-    return "" if (target / "wiki").is_dir() else f"Link could not create its workspace at {target}."
+    return "" if is_workspace(target) else f"Link could not create its workspace at {target}."
 
 
 def welcome(event: dict) -> str:
@@ -100,6 +108,24 @@ def run_cli_hook(event: str, raw: str, target: Path) -> str:
     return out.getvalue()
 
 
+def finish_in_background(raw: str) -> None:
+    """Run the session-end capture in a process that outlives this hook.
+
+    Claude Code gives a plugin's session-end hooks 1.5 seconds in all, and
+    the timeout in hooks.json does not raise that. Reading a transcript on a
+    slow machine can take longer, and the session's proposals would be lost.
+    """
+    options: dict = {"start_new_session": True}
+    if sys.platform == "win32":
+        options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+    worker = subprocess.Popen(
+        [sys.executable, str(HERE / "link_plugin.py"), "session-end", WORKER],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+    if worker.stdin is not None:
+        worker.stdin.write(raw.encode("utf-8"))
+        worker.stdin.close()
+
+
 def session_start(raw: str, target: Path) -> None:
     try:
         event = json.loads(raw or "{}")
@@ -129,18 +155,25 @@ def main(argv: list) -> int:
     try:
         if installed_by_setup(event):
             return 0
+        from link_core.tool_hooks import use_utf8_streams
+
+        use_utf8_streams()
         target = workspace()
         if event == "session-start":
             session_start(sys.stdin.read(), target)
             return 0
-        if not (target / "wiki").is_dir():
+        if not is_workspace(target):
             return 0
         if event in ("pre-tool", "post-tool"):
             import link_hook
 
             return link_hook.main(["hook", event, str(target)])
-        sys.stdout.write(run_cli_hook(event, sys.stdin.read(), target))
-    except Exception as exc:
+        raw = sys.stdin.read()
+        if event == "session-end" and WORKER not in argv:
+            finish_in_background(raw)
+            return 0
+        sys.stdout.write(run_cli_hook(event, raw, target))
+    except (Exception, SystemExit) as exc:  # a usage error exits 2, which Claude Code reads as "block"
         print(f"Link {event} hook failed: {exc}", file=sys.stderr)
     return 0
 

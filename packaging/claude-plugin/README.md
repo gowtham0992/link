@@ -7,7 +7,7 @@ claude plugin marketplace add gowtham0992/link
 claude plugin install link@link-memory
 ```
 
-There is no account, API key or package to install. It needs `python3` (3.9 or newer, which macOS developer tools and most Linux systems include).
+There is no account, API key or package to install. It needs `python3` (3.9 or newer, which macOS developer tools and most Linux systems include). On Windows, check that `python3 --version` works in a terminal: some Python installs only add `python`.
 
 ## Try it first
 
@@ -25,7 +25,7 @@ Every hook runs `python3` on a file in this plugin. The code is readable Python,
 | Your prompt | Adds a reminder when a rule you saved applies to the request. |
 | Before a shell command or file access | Checks the rules you chose to enforce, and asks you before an agent approves, changes or deletes a memory. |
 | After a file is read or edited | Adds memories you tied to that file. |
-| Session end | Reads the session transcript on this machine and writes proposals from your own messages to an inbox. Secret-looking values are redacted first. |
+| Session end | Reads the session transcript on this machine and writes proposals from your own messages to an inbox. Secret-looking values are redacted first. This runs in a background process that ends by itself, because Claude Code allows a plugin only 1.5 seconds here. |
 
 It also adds the `lnk` command to the session.
 
