@@ -83,7 +83,7 @@ class CheckupTests(unittest.TestCase):
         (self.memory / "MEMORY.md").write_text("".join(f"- note {i}\n" for i in range(1, 231)))
         finding = run_checkup(self.repo, home=self.home)["findings"][0]
         self.assertEqual((finding["kind"], finding["line"], finding["text"]), ("unread", 201, "- note 201"))
-        self.assertIn("30 more", finding["reason"])
+        self.assertIn("the last 30, usually the newest", finding["reason"])
         (self.memory / "MEMORY.md").write_text("".join(f"- note {i}\n" for i in range(200)))
         self.assertEqual(self.found(), [])
 

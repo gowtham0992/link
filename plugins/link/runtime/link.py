@@ -4540,6 +4540,7 @@ def _import_unit_proposals(
 # wrote for them: setup points at these when Link has not reviewed them yet.
 AGENT_OWN_MEMORY = (
     ("kiro", "Kiro", lambda label: True),
+    ("claude-mem", "claude-mem", lambda label: True),
     ("claude-code", "Claude Code", lambda label: "auto-memory" in label),
     ("codex", "Codex", lambda label: label.endswith("MEMORY.md")),
 )

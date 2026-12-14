@@ -12,6 +12,9 @@ the same agents load, and reports what can mislead a session:
 - contradiction: two of these files say opposite things.
 - duplicate: a memory repeats a rule an instruction file already carries, so
   it loads twice and can drift apart.
+- claude-mem: how many observations it keeps here, and any secret-looking
+  value in them or in the raw tool output it records.
+- age: how old the memory is. Nothing in a session shows that.
 - secret / injection: a secret-looking value, or a line that loosens what
   agents may do ("without asking"). You may well have said it; so may a page
   the agent read, and once it is memory the two look the same.
@@ -24,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from urllib.parse import unquote
@@ -47,6 +51,8 @@ KIND_LABELS = {
 }
 _INDEX_LINK = re.compile(r"\[[^\]]*\]\((?:<([^>]+\.md)(?:#[^>]*)?>|([^)\s]+\.md)(?:#[^)\s]*)?)\)")
 _INDEX = "MEMORY.md"
+# A store as large as claude-mem's is read newest first, for this long at most.
+SURVEY_SECONDS = 10.0
 # A rule is short. A memory's longer paragraphs are notes about one moment
 # ("5.0 shipped from develop...", "6.0 is planned as..."), and two of those
 # share words and differ in numbers without contradicting each other.
@@ -65,6 +71,14 @@ def _read(path: Path) -> str:
         return ""
 
 
+def _main_checkout(repo: Path | None) -> Path | None:
+    """The main checkout a worktree belongs to, or None."""
+    if repo is None:
+        return None
+    common = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout=5).strip()
+    return Path(common).parent if common else None
+
+
 def project_memory_dirs(repo: Path, home: Path) -> list[Path]:
     """Claude Code's memory folders for this checkout.
 
@@ -72,9 +86,9 @@ def project_memory_dirs(repo: Path, home: Path) -> list[Path]:
     letters and digits turned into dashes; worktrees share the main one's.
     """
     roots = [repo]
-    common = _git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], timeout=5).strip()
-    if common:
-        roots.append(Path(common).parent)
+    main = _main_checkout(repo)
+    if main is not None:
+        roots.append(main)
     projects = claude_home(home) / "projects"
     found: list[Path] = []
     # The person may keep it elsewhere. Only their own settings are read: a
@@ -130,10 +144,12 @@ def index_findings(folder: Path, repo: Path | None = None) -> list[dict[str, obj
     loaded = loaded_index_lines(text)
     hidden = [line for line in lines[loaded:] if line.strip()]
     if hidden:
+        # Claude Code adds to the end, so what falls off is what it learned last.
         findings.append(_finding(
             "unread", index, loaded + 1,
-            f"Claude Code loads the first {loaded} lines of this index; "
-            f"{len(hidden)} more {'is' if len(hidden) == 1 else 'are'} never in the session", hidden[0]))
+            f"Claude Code loads the first {loaded} lines of this index; the last {len(hidden)}, usually the "
+            "newest, never reach a session. Move what still matters into topic files and shorten the index",
+            hidden[0]))
     for number, line in enumerate(lines, start=1):
         for bracketed, plain in _INDEX_LINK.findall(line):
             target = unquote(bracketed or plain)
@@ -180,6 +196,31 @@ def permission_labels(line: str) -> list[str]:
                 break
             match = pattern.search(line, match.start() + 1)
     return labels
+
+
+def _age(days: float) -> str:
+    if days < 1:
+        return "today"
+    if days < 60:
+        return f"{int(days)} day{'' if int(days) == 1 else 's'}"
+    if days < 730:
+        return f"{int(days // 30)} months"
+    return f"{int(days // 365)} years"
+
+
+def ages(pages: Sequence[Path], now: float | None = None) -> dict[str, object]:
+    """Newest and oldest by last change: no session shows how old a memory is."""
+    stamps = []
+    for page in pages:
+        try:
+            stamps.append(page.stat().st_mtime)
+        except OSError:
+            continue
+    if not stamps:
+        return {}
+    moment = time.time() if now is None else now
+    return {"newest": _age((moment - max(stamps)) / 86400), "oldest": _age((moment - min(stamps)) / 86400),
+            "older_than_90_days": sum(1 for stamp in stamps if moment - stamp > 90 * 86400)}
 
 
 def content_findings(path: Path, lines: Sequence[tuple[int, str]]) -> list[dict[str, object]]:
@@ -239,7 +280,8 @@ def run_checkup(
         pages = [page for page in sorted(folder.glob("*.md")) if page.name != _INDEX]
         if not pages and not (folder / _INDEX).is_file():
             continue
-        sources.append({"agent": "Claude Code", "what": "auto memory", "path": str(folder), "count": len(pages)})
+        sources.append({"agent": "Claude Code", "what": "auto memory", "path": str(folder), "count": len(pages),
+                        "age": ages(pages), "import": "claude-code"})
         findings.extend(index_findings(folder, repo if folder in here else None))
         for page in [folder / _INDEX, *pages]:
             lines = _body_lines(_read(page))
@@ -253,9 +295,30 @@ def run_checkup(
         page = codex_home(base) / name / _INDEX
         lines = _body_lines(_read(page))
         if any(line.strip() for _, line in lines):
-            sources.append({"agent": "Codex", "what": "memory", "path": str(page), "count": len(claim_lines(lines))})
+            sources.append({"agent": "Codex", "what": "memory", "path": str(page), "count": len(claim_lines(lines)),
+                            "age": ages([page]), "import": "codex"})
             findings.extend(content_findings(page, lines))
             break  # while Codex migrates, both folders hold the same memory
+
+    from . import claude_mem
+
+    started = time.monotonic()
+    names = sorted({name for folder in (repo, _main_checkout(repo)) if folder is not None
+                    for name in claude_mem.project_names(folder)})
+    survey = claude_mem.survey(base, projects=names, every_project=every_project,
+                               deadline=started + min(budget_seconds or SURVEY_SECONDS, SURVEY_SECONDS))
+    if survey["observations"] or survey["secrets"]:
+        types = survey["types"] if isinstance(survey["types"], dict) else {}
+        sources.append({"agent": "claude-mem", "what": "observations", "path": str(survey["path"]),
+                        "count": survey["observations"], "observations": True, "import": "claude-mem",
+                        "decisions": int(types.get("decision", 0)), "partial": str(survey["unread"] or "")})
+    for item in survey["secrets"] if isinstance(survey["secrets"], list) else []:
+        where = (f"observation {item['id']} ({item['field']})" if item["table"] == "observation"
+                 else f"the recorded {item['field'].replace('tool_', '')} of a {item['id']} call"
+                 + (f" on {str(item.get('at'))[:10]}" if item.get("at") else ""))
+        findings.append(_finding("secret", Path(str(survey["path"])), None,
+                                 f"{where} holds a {item['label']}; claude-mem keeps it, and may show it to "
+                                 "later sessions. Rotate it"))
 
     personal = claude_home(base) / "CLAUDE.md"
     lines = _body_lines(_read(personal))
@@ -306,7 +369,10 @@ def run_checkup(
         "repo": str(checker.root) if checker is not None and checker.is_repo else "",
         "sources": sources,
         "every_project": every_project,
-        "memory_count": sum(count for source in sources if isinstance(count := source["count"], int)),
+        "memory_count": sum(count for source in sources
+                            if isinstance(count := source["count"], int) and not source.get("observations")),
+        "observation_count": sum(count for source in sources
+                                 if isinstance(count := source["count"], int) and source.get("observations")),
         "findings": findings,
         "counts": {kind: total for kind in KIND_ORDER
                    if (total := sum(1 for f in findings if f["kind"] == kind))},
@@ -322,8 +388,12 @@ def checkup_headline(report: Mapping[str, object]) -> str:
     words = {"secret": "secret-looking", "injection": "to confirm you said", "unread": "not loaded", "stale": "stale",
              "contradiction": "contradicting", "duplicate": "duplicated"}
     where = "on this machine" if report.get("every_project") else "here"
-    held = f"Your agents already keep {count} {'memory' if count == 1 else 'memories'} {where}" if count \
+    noted = report.get("observation_count")
+    held = f"Your agents already keep {count:,} {'memory' if count == 1 else 'memories'} {where}" if count \
         else f"Your agents keep no memory of their own {where} yet"
+    if noted:
+        held += f" (and claude-mem {noted:,} observation{'' if noted == 1 else 's'})" if count \
+            else f", but claude-mem keeps {noted:,} observation{'' if noted == 1 else 's'}"
     if not total:
         return f"{held}; nothing needs a look."
     detail = ", ".join(f"{value} {words[str(kind)]}" for kind, value in counts.items())
@@ -353,7 +423,16 @@ def render_checkup_text(report: Mapping[str, object], *, home: Path | None = Non
     if sources:
         lines.append("Read")
         for source in sources:
-            count = f" ({source['count']})" if source.get("count") is not None else ""
+            age = source.get("age") if isinstance(source.get("age"), dict) else {}
+            details = [f"{source['count']:,}"] if isinstance(source.get("count"), int) else []
+            if source.get("decisions") is not None:
+                details.append(f"{source['decisions']} decisions")
+            if age:
+                details.append(f"newest {age['newest']}" if age["newest"] == age["oldest"]
+                               else f"newest {age['newest']}, oldest {age['oldest']}")
+            if source.get("partial"):
+                details.append(f"partly read: {source['partial']}")
+            count = f" ({', '.join(details)})" if details else ""
             lines.append(f"  {source['agent']}: {source['what']}{count}" + ("" if source["agent"] == "Repository" else
                          f"  {str(source['path']).replace(base + os.sep, '~' + os.sep)}"))
         lines.append("")
@@ -366,6 +445,8 @@ def render_checkup_text(report: Mapping[str, object], *, home: Path | None = Non
     if len(findings) > limit:
         lines += [f"... and {len(findings) - limit} more (--limit {len(findings)} shows all)", ""]
     lines.append("Nothing was changed, and nothing left this machine.")
-    if any(source.get("what") in {"auto memory", "memory"} for source in sources):
-        lines.append("Bring these memories under review, one yes at a time: lnk import claude-code  (or codex)")
+    stores = list(dict.fromkeys(str(source["import"]) for source in sources if source.get("import")))
+    if stores:
+        lines.append("Bring these memories under review, one yes at a time: "
+                     + "  ".join(f"lnk import {store}" for store in stores))
     return "\n".join(lines)

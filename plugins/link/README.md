@@ -11,7 +11,7 @@ There is no account, API key or package to install. It needs `python3` (3.9 or n
 
 ## Try it first
 
-Run `/link:checkup`. It shows what your agents already remember about the repository you are in, and what is wrong with it: memory past the part of `MEMORY.md` Claude Code loads, lines about files that no longer exist, rules that contradict each other, and secret-looking values. It changes nothing.
+Run `/link:checkup`. It shows what your agents already remember about the repository you are in, and what is wrong with it: memory past the part of `MEMORY.md` Claude Code loads, lines about files that no longer exist, rules that contradict each other, how old it all is, and secret-looking values, including any in the tool output claude-mem records if you use it. It changes nothing.
 
 Then `/link:review` goes through the memories waiting for your yes or no.
 
@@ -33,7 +33,7 @@ It also adds the `lnk` command to the session.
 
 Nowhere. Hooks make no network call. Memories are Markdown files in `~/link` (set `LINK_WORKSPACE` to move them), along with a copy of Link's own code so the folder works by itself. If `~/link` exists and is not a Link workspace, the plugin leaves it alone and tells you.
 
-The checkup reads `~/.claude/projects/*/memory`, `~/.claude/CLAUDE.md`, Codex's `MEMORY.md` and the instruction files in your repository.
+The checkup reads `~/.claude/projects/*/memory`, `~/.claude/CLAUDE.md`, Codex's `MEMORY.md`, claude-mem's database (read-only, if it is installed) and the instruction files in your repository.
 
 Some `lnk` commands do use the network, only when you run them: `lnk sync` and `lnk team-sync` talk to a git remote you choose, `lnk semantic --setup` downloads an optional local model, and `lnk setup` and `lnk onboard` install Link's MCP server from PyPI for your other agents.
 

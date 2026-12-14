@@ -58,7 +58,8 @@ Want to look before you set anything up? `lnk checkup` (`/link:checkup` in
 the plugin) shows what your agents already remember about the repository you
 are in and what is wrong with it: memory past the part of `MEMORY.md` Claude
 Code loads, lines about files that are gone, rules that contradict each
-other, secret-looking values. It changes nothing.
+other, secret-looking values, including any in claude-mem's recorded tool
+output. It changes nothing.
 
 Then work normally. Tell an agent "remember that we deploy on Tuesdays",
 approve it once, and every other agent recalls it in a new session tomorrow.
@@ -271,7 +272,7 @@ Already have memory scattered across tools? Bring it home as reviewable
 proposals — nothing is auto-accepted:
 
 ```bash
-lnk import claude-code   # or: kiro, cursor, codex, file --file chatgpt.txt
+lnk import claude-code   # or: claude-mem, kiro, cursor, codex, file --file chatgpt.txt
 ```
 
 `lnk setup` detects the agents installed on your machine — Claude Code,
