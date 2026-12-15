@@ -83,12 +83,31 @@ class NimAgentTests(unittest.TestCase):
         self.assertEqual(self.run_script("--model", "m").returncode, 1)
         self.assertEqual(len(self.seen), 1)
 
-    def test_a_cut_off_or_empty_answer_is_a_failure_not_an_answer(self):
-        for reply in (chat("Deploy on", "length"), chat("<think>hm</think>"), (200, {}, {"error": "x"})):
-            with self.subTest(reply=reply):
+    def test_a_cut_off_or_empty_answer_says_so_instead_of_passing_as_one(self):
+        for reply, why in ((chat("Deploy on", "length"), "cut off"), (chat("<think>hm</think>"), "finish_reason stop"),
+                           (chat("", "tool_calls"), "reply has nothing")):
+            with self.subTest(why=why):
                 self.reply = lambda request, reply=reply: reply
                 result = self.run_script("--model", "m")
-                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(result.stdout.startswith("(no answer:"), result.stdout)
+                self.assertIn(why, result.stdout)
+                self.assertNotIn("Deploy on", result.stdout)
+
+    def test_a_reply_that_is_not_a_chat_completion_is_a_failure(self):
+        self.reply = lambda request: (200, {}, {"error": "x"})
+        result = self.run_script("--model", "m")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+
+    def test_one_blank_answer_is_a_miss_and_the_run_goes_on(self):
+        self.reply = lambda request: chat("" if "Which branch" in request["messages"][0]["content"] else "READY")
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "results.json"
+            result = self.run_script("--ab", "--yes", "--model", "m", "--out", str(out))
+            report = json.loads(out.read_text(encoding="utf-8"))["results"][0]
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(report["rows"]), 12)
+        self.assertIn("branch-policy without Link, branch-policy with Link", result.stdout)
 
     def test_an_empty_answer_is_asked_again(self):
         replies = [chat(""), chat(None), chat("done")]

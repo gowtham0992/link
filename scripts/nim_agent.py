@@ -45,15 +45,16 @@ CALLS_PER_MODEL = 25  # 12 scenarios, with and without Link, and one canary
 MAX_TOKENS = 8192  # reasoning models spend most of it before they answer
 TOTAL_SECONDS = 280.0  # every retry included; the A/B gives up on a call at 300
 EMPTY_TRIES = 4
+NO_ANSWER = "(no answer:"
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 
 
 class NimError(RuntimeError):
-    """No usable answer: an access, quota or network problem, or a cut-off reply."""
+    """The model could not be asked: an access, quota or network problem."""
 
 
-class EmptyAnswer(NimError):
-    """A reply with nothing in it: hosted models do this now and then, so it is asked again."""
+class NoAnswer(Exception):
+    """The model replied, but not with a whole answer. That is its result, not an outage."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -73,19 +74,22 @@ def base_url() -> str:
 
 
 def answer_text(payload: object) -> str:
-    """The model's answer without its reasoning; NimError when there is no whole answer."""
+    """The model's answer without its reasoning; NoAnswer when there is no whole one."""
     try:
         choice = payload["choices"][0]  # type: ignore[index]
-        content = choice["message"].get("content") or ""
+        message = choice["message"]
+        content = message.get("content") or ""
         finish = choice.get("finish_reason")
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise NimError("the reply is not a chat completion") from exc
     if finish == "length":
-        raise NimError(f"the answer was cut off at {MAX_TOKENS} tokens")
+        raise NoAnswer(f"cut off at {MAX_TOKENS} tokens")
     text = re.sub(r"<think>.*?</think>", "", str(content), flags=re.S)
     text = text.rsplit("</think>", 1)[-1].strip()  # some templates leave out the opening tag
     if not text:
-        raise EmptyAnswer("the model returned no answer")
+        # Says what did come back (a tool call, reasoning alone), never its text.
+        filled = sorted(name for name, value in message.items() if value and name != "role")
+        raise NoAnswer(f"finish_reason {finish}, reply has {', '.join(filled) or 'nothing'}")
     return text
 
 
@@ -120,9 +124,9 @@ def ask(model: str, prompt: str, key: str, *, total_seconds: float = TOTAL_SECON
             if exc.code not in RETRY_STATUS:
                 raise NimError(problem) from None
             wait = _retry_after(exc.headers, attempt)
-        except EmptyAnswer as exc:
-            if attempt >= EMPTY_TRIES:
-                raise NimError(f"{exc} (asked {attempt} times)") from None
+        except NoAnswer:
+            if attempt >= EMPTY_TRIES or time.monotonic() >= deadline:
+                raise
             continue
         except ValueError:
             raise NimError(f"{model} did not reply with JSON") from None
@@ -164,6 +168,11 @@ def run_ab(models: list[str], key: str, out: Path) -> int:
             total = row["scenarios"]
             print(f"{row['agent']!s:44} {str(row['without_link_correct']) + '/' + str(total):13} "
                   f"{row['with_link_correct']}/{total}")
+            blank = [f"{r['scenario']} {'with' if side == 'b' else 'without'} Link"
+                     for r in row["rows"] for side in "ab"  # type: ignore[attr-defined]
+                     if r[f"{side}_answer"].startswith(NO_ANSWER)]
+            if blank:
+                print(f"{'':44} left blank, scored wrong: {', '.join(blank)}")
     print(f"\nSaved to {out}")
     return 1 if any("not_scored" in row for row in results) else 0
 
@@ -199,6 +208,9 @@ def main() -> int:
         return run_ab(models, key, Path(args.out).resolve())
     try:
         print(ask(args.model[0], sys.stdin.read(), key))
+    except NoAnswer as exc:
+        # One question a model leaves blank is scored as a miss; failing here would discard its other answers.
+        print(f"{NO_ANSWER} {exc})")
     except NimError as exc:
         print(exc, file=sys.stderr)
         return 1
