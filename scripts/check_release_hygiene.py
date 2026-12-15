@@ -49,6 +49,7 @@ SECRET_VALUE_PATTERNS = (
     ("OpenAI API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b")),
     ("AWS access key", re.compile(r"\bA[SK]IA[0-9A-Z]{16}\b")),
+    ("NVIDIA API key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}")),
     ("PyPI token", re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b")),
@@ -58,6 +59,7 @@ SECRET_VALUE_PATTERNS = (
 
 OUTBOUND_NETWORK_CODE_SUFFIXES = {".py", ".sh"}
 OUTBOUND_NETWORK_ALLOWLIST = {
+    Path("scripts/nim_agent.py"),  # a benchmark adapter; not in the package or the plugin
     Path("scripts/smoke_http_viewer.py"),
 }
 OUTBOUND_NETWORK_PATTERNS = (

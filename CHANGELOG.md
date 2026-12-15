@@ -72,6 +72,8 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **NVIDIA API keys are caught like every other provider's.** Link's secret
+  checks did not know the `nvapi-` shape, so one could be saved in a memory.
 - **Hooks read events as UTF-8 on Windows.** They used the system code
   page, so a prompt or a folder name outside it arrived garbled.
 - **`lnk` in a repository with its own `wiki/` folder uses your

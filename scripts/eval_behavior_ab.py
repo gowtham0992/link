@@ -338,7 +338,7 @@ def main() -> int:
                     "memory_in_packet": present,
                     "packet_tokens": max(1, (len(context) + 3) // 4),
                     "a_correct": score(scenario, answer_a), "b_correct": score(scenario, answer_b),
-                    "a_answer": answer_a[:200], "b_answer": answer_b[:200],
+                    "a_answer": answer_a[:1000], "b_answer": answer_b[:1000],
                 })
         finally:
             close_wiki_cache(cache)

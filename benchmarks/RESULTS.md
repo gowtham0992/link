@@ -662,6 +662,14 @@ calls, the command and its cost are yours:
 python3 scripts/eval_behavior_ab.py --mode live --agent-command "claude -p --model claude-haiku-4-5" --yes
 ```
 
+With an NVIDIA NIM key, `scripts/nim_agent.py` runs the same track on three
+hosted models from three makers and saves every answer. It sends the
+benchmark's made-up memories, never your workspace:
+
+```bash
+python3 scripts/nim_agent.py --ab --yes
+```
+
 ## Track 8: Claim updates - does recall return the current value?
 
 LoCoMo asks about events in a conversation. Fact-update benchmarks ask
