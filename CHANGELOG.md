@@ -77,6 +77,10 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **The smallest recall packet misses fewer memories.** It carries one
+  memory, and a long question could put the wrong one first on a stray
+  shared word. When another close match covers two or more words of the
+  question that the first one lacks, both are now included.
 - **NVIDIA API keys are caught like every other provider's.** Link's secret
   checks did not know the `nvapi-` shape, so one could be saved in a memory.
 - **Hooks read events as UTF-8 on Windows.** They used the system code

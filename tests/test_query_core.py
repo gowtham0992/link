@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "mcp_package"))
 ON_FIXTURE_DAY = patch("link_core.memory._today",
                        lambda today=None: date.fromisoformat(str(today or "2026-05-25")[:10]))
 
-from link_core.memory import memory_records  # noqa: E402
+from link_core.memory import covering_memory, memory_records  # noqa: E402
 from link_core.query import normalize_budget, query_link  # noqa: E402
 from link_core.wiki import build_backlinks, build_wiki_cache  # noqa: E402
 
@@ -23,6 +23,28 @@ def write_page(wiki: Path, rel: str, text: str) -> None:
     path = wiki / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+
+class CoveringMemoryTests(unittest.TestCase):
+    QUESTION = "Which database client library should the new service import?"
+    LOGGING = {"name": "logging", "title": "Logging library", "tldr": "Use structlog for all new logging."}
+    SQLITE = {"name": "sqlite", "title": "Local storage", "tldr": "No external database services."}
+    MIGRATED = {"name": "migrated", "title": "Primary database migrated", "tldr": "The service moved to Postgres."}
+
+    def test_it_covers_what_the_top_memory_leaves_out_and_a_title_word_settles_a_tie(self):
+        picked = covering_memory(self.QUESTION, [self.LOGGING, self.SQLITE, self.MIGRATED])
+        self.assertEqual(picked and picked["name"], "migrated")
+
+    def test_one_shared_word_is_not_enough(self):
+        docker = {"name": "docker", "title": "docker compose", "tldr": "Runs each local service."}
+        self.assertIsNone(covering_memory(self.QUESTION, [self.LOGGING, docker]))
+
+    def test_nothing_is_added_when_the_top_memory_covers_it_or_the_other_is_out_of_context(self):
+        self.assertIsNone(covering_memory(self.QUESTION, [self.MIGRATED, self.SQLITE]))
+        elsewhere = {**self.MIGRATED, "applicability": "out_of_context"}
+        self.assertIsNone(covering_memory(self.QUESTION, [self.LOGGING, elsewhere]))
+        self.assertIsNone(covering_memory(self.QUESTION, [self.LOGGING]))
+        self.assertIsNone(covering_memory(self.QUESTION, []))
 
 
 class QueryCoreTests(unittest.TestCase):

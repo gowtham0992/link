@@ -3107,6 +3107,38 @@ def _query_terms(q: str) -> tuple[tuple[str, ...], frozenset[str], frozenset[str
     return tokens, frozenset(significant_memory_tokens(q)), frozenset(expanded_memory_query_tokens(q))
 
 
+def covering_memory(query: str, ranked: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
+    """The memory that answers the part of the question the top one says nothing about.
+
+    "Which database client library should the new service import?" ranks a
+    logging-library memory first on "library" and "new", with the database
+    memory below it. Two content words the top memory's head lacks and
+    another's head has is the test: one shared word is usually coincidence.
+    As in score_memory, a word in the title counts for more: it settles a tie.
+    """
+    if len(ranked) < 2:
+        return None
+
+    def head(memory: Mapping[str, object]) -> frozenset[str]:
+        return cached_field_tokens(
+            " ".join(str(memory.get(field) or "") for field in ("title", "tldr", "trigger")))
+
+    top = head(ranked[0])
+    missing = [word for word in _query_terms(query.lower().strip())[1] if not _field_has_word(top, word)]
+    best: Mapping[str, object] | None = None
+    best_cover = (1, len(missing))
+    for memory in ranked[1:]:
+        if memory.get("applicability") == "out_of_context":
+            continue
+        words = head(memory)
+        title = cached_field_tokens(str(memory.get("title") or ""))
+        cover = (sum(1 for word in missing if _field_has_word(words, word)),
+                 sum(1 for word in missing if _field_has_word(title, word)))
+        if cover > best_cover:
+            best, best_cover = memory, cover
+    return best
+
+
 @functools.lru_cache(maxsize=1024)
 def _query_vocabulary(q: str) -> frozenset[str]:
     """Every word form a record must contain for score_memory to be non-zero.

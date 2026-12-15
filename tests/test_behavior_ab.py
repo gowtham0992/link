@@ -23,6 +23,16 @@ class BehaviorAbTests(unittest.TestCase):
         self.assertGreater(report["with_link_correct"], report["without_link_correct"])
         self.assertGreaterEqual(report["memory_in_packet"], report["scenarios"] - len(report["known_gaps"]))
 
+    def test_task_sized_questions_keep_finding_their_memory_in_the_smallest_packet(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "eval_task_questions.py"), "--json"],
+            capture_output=True, text=True, timeout=300, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        report = json.loads(result.stdout)
+        self.assertGreaterEqual(report["right_memory_in_packet"], 36, report["missed"])
+        self.assertLessEqual(report["mean_memories"], 1.3, "a packet that carries everything always has the answer")
+
     def test_live_mode_refuses_to_spend_without_yes(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "eval_behavior_ab.py"), "--mode", "live",

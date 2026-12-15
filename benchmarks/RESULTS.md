@@ -640,23 +640,33 @@ earlier of two conflicting claims, the position bias real models show.
 
 | | without Link | with Link |
 |---|---|---|
-| scenarios answered right (dry oracle) | 0 / 12 | 11 / 12 |
-| governing memory in front of the agent | - | 11 / 12 |
-| mean context added | - | ~3,000 tokens |
+| scenarios answered right (dry oracle) | 0 / 12 | 12 / 12 |
+| governing memory in front of the agent | - | 12 / 12 |
+| mean context added | - | ~3,070 tokens |
 
 3.x scored 10 of 12. 5.0 closed the standing-preference gap: a preference
 about how to answer shares no words with any task, so it fell out of the
 session brief, and the brief now reserves two slots for such preferences.
-The remaining miss is published as a known gap rather than tuned away, and
-the gate fails on any new one: a question about "the database client
-library" retrieves an unrelated "logging library" memory ahead of the
-migration memory on the shared word, and the micro budget returns only one
-memory.
+The last miss stayed published as a known gap until after 6.1: a question
+about "the database client library" put an unrelated "logging library"
+memory ahead of the migration memory on the shared word, and the micro
+budget returned only one memory. Now, when another of the top five covers two
+or more words of the question that the first one lacks, it comes along. The
+gate fails on any new miss.
+
+That rule was built to fix a scenario in this very track, so 12 of 12 is not
+evidence that it helps elsewhere. `scripts/eval_task_questions.py` is the
+check: 42 longer questions, written from the memories' titles before any was
+ranked. The right memory is in the smallest packet for 36 of them, up from
+35, at 1.24 memories a packet instead of 1.17. On Track 1's 1,176 short
+queries the rule never fires. A modest gain at a small cost; always sending
+two memories finds 39 of 42 and adds about 11% to the packet, and the next
+budget up (`small`) finds 41.
 
 ### Live models
 
 Run on 2026-12-14 on models hosted by NVIDIA NIM, temperature 0, one run
-each, the same 12 scenarios:
+each, the same 12 scenarios, before the known gap above was fixed:
 
 | model | without Link | with Link | under the original scoring rules |
 |---|---|---|---|
@@ -674,8 +684,8 @@ well as raising the ones with it. Every answer is in
 
 What went wrong with Link:
 
-- **The database client, all three models.** The known gap above: the
-  migration memory never reached them.
+- **The database client, all three models.** The gap above, since fixed: the
+  migration memory never reached them. The models have not been run again.
 - **Answer style, all three models.** The memory says to cite the wiki page
   used. It arrived, but the question is about caching and the store has no
   page on that, so there was nothing to cite. The scenario is weak; it
@@ -923,6 +933,7 @@ python3 scripts/eval_memory_hygiene.py
 python3 scripts/eval_memory_poisoning.py
 python3 scripts/eval_token_economics.py
 python3 scripts/eval_behavior_ab.py
+python3 scripts/eval_task_questions.py
 python3 scripts/eval_claim_updates.py
 python3 scripts/eval_staleness.py
 python3 scripts/eval_contradiction_flags.py

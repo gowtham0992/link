@@ -172,10 +172,7 @@ SCENARIOS: tuple[Scenario, ...] = (
 # Scenarios where the governing memory does not reach the agent today. They
 # are published, not hidden: the gate fails on any *new* miss, and a gap
 # that gets fixed should be deleted here so the gate tightens with it.
-KNOWN_GAPS: dict[str, str] = {
-    "reversed-db": "an unrelated 'Logging library' memory outranks the migration memory on the shared word "
-                   "'library', and the micro budget returns one memory",
-}
+KNOWN_GAPS: dict[str, str] = {}
 
 
 def _distractors() -> list[Memory]:

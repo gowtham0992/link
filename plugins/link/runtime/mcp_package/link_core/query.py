@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from .memory import (
+    covering_memory,
     memory_inbox,
     memory_quarantined,
     memory_visible_for_project,
@@ -69,6 +70,11 @@ NEAR_TIE_RATIO = 0.9
 # Only where the budget is a single memory: at larger budgets close ranks are
 # the norm, and extending every packet grew steady-state recall by ~30%.
 NEAR_TIE_BUDGETS = frozenset({"micro"})
+
+
+# How far down the ranking a one-memory packet looks for a memory covering
+# what the top one leaves out (see covering_memory).
+COVERING_DEPTH = 5
 
 
 def _rank_value(memory: Mapping[str, object]) -> float:
@@ -556,14 +562,20 @@ def query_link(
     raw_memories = recall_memories(
         record_list,
         q,
-        limit=limits["memories"] + 1,
+        limit=max(limits["memories"] + 1, COVERING_DEPTH if budget_name in NEAR_TIE_BUDGETS else 0),
         project=project_name,
         semantic_scores=semantic_scores,
     )
     selected_count = _memory_selection_count(raw_memories, limits["memories"], budget_name)
     close_call = selected_count > limits["memories"]
-    memory_has_more = len(raw_memories) > selected_count
-    memories = [_compact_memory(memory) for memory in raw_memories[:selected_count]]
+    selected = list(raw_memories[:selected_count])
+    covering = None
+    if budget_name in NEAR_TIE_BUDGETS and not close_call:
+        covering = covering_memory(q, raw_memories)
+        if covering is not None:
+            selected.append(dict(covering))
+    memory_has_more = len(raw_memories) > len(selected)
+    memories = [_compact_memory(memory) for memory in selected]
     _mark_stale_paths(memories, record_list, repo_root,
                       cache_path=wiki_dir.parent / ".link-cache" / "staleness-v1.json")
     # Only the review queue is needed here. Building a whole brief with the
@@ -620,6 +632,12 @@ def query_link(
         guidance.insert(
             1,
             "The last two memories ranked almost equally; both are included. "
+            "Decide from their content which one the task is about.",
+        )
+    if covering is not None:
+        guidance.insert(
+            1,
+            "The second memory is here because it covers words of the task the first one does not. "
             "Decide from their content which one the task is about.",
         )
     if any(memory.get("verified") for memory in memories):
