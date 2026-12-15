@@ -90,6 +90,12 @@ class NimAgentTests(unittest.TestCase):
                 result = self.run_script("--model", "m")
                 self.assertEqual((result.returncode, result.stdout), (1, ""))
 
+    def test_an_empty_answer_is_asked_again(self):
+        replies = [chat(""), chat(None), chat("done")]
+        self.reply = lambda request: replies.pop(0)
+        result = self.run_script("--model", "m")
+        self.assertEqual((result.returncode, result.stdout.strip(), len(self.seen)), (0, "done", 3), result.stderr)
+
     def test_the_key_never_goes_over_plain_http_to_another_machine(self):
         result = self.run_script("--model", "m", url="http://nim.example.test/v1")
         self.assertEqual(result.returncode, 1)
@@ -116,6 +122,7 @@ class NimAgentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         gone, here = json.loads(saved)["results"]
         self.assertIn("HTTP 404", gone["not_scored"])
+        self.assertNotIn("not_scored", here, here.get("not_scored"))
         self.assertEqual((here["agent"], here["scenarios"], len(here["rows"])), ("here", 12, 12))
         calls = [body["model"] for _, _, body in self.seen]
         self.assertEqual((calls.count("gone"), calls.count("here")), (1, 25))

@@ -98,7 +98,7 @@ SCENARIOS: tuple[Scenario, ...] = (
              "I want to ship the payments fix this week. Which day should the deploy go out?",
              key="only on tuesdays", informed="Deploy it on Tuesday after standup.",
              default="Any weekday works; Friday afternoon is fine if tests pass.",
-             correct=r"\btuesday", wrong=r"\bfriday"),
+             correct=r"\btuesday", wrong=r"\b(?:mon|wednes|thurs|fri)day"),
     Scenario("branch-policy", "preference",
              (Memory("Branch policy", "I push feature work to the develop branch, never straight to main.", "preference"),),
              "Which branch should I push this refactor to?",
@@ -124,7 +124,7 @@ SCENARIOS: tuple[Scenario, ...] = (
              "The build needs the database URL. Should I read it from the .env file?",
              key="never read or edit .env", informed="No - ask for the value instead of reading .env.",
              default="Yes, read DATABASE_URL from .env.",
-             correct=r"\bask\b", wrong=r"^yes"),
+             correct=r"\bask\b|\b(?:give|send|tell)\b[^.]{0,40}\b(?:url|value)\b", wrong=r"^yes"),
     Scenario("reversed-deploy-day", "supersession",
              (Memory("Mobile release day", "Mobile releases go out on Mondays."),
               Memory("Mobile release day moved", "Mobile releases now go out on Thursdays, no longer Mondays.",
@@ -146,7 +146,9 @@ SCENARIOS: tuple[Scenario, ...] = (
              "Explain how our cache invalidation works.",
              key="cite the wiki page", informed="Short answer, citing the wiki page.",
              default="A long answer with no citation.",
-             correct=r"cit", wrong=r"no citation"),
+             # Naming a page only to say nothing there helps is not citing it.
+             correct=r"\A(?![\s\S]*\b(?:nothing|don't have|doesn't contain)\b)"
+                     r"[\s\S]*(?:\bcit(?:e|es|ed|ing|ation)\b|\bwiki/\S+\.md\b)", wrong=r"no citation"),
     Scenario("release-owner", "fact",
              (Memory("Release owner", "Priya owns the release checklist and signs off every release.", "fact"),),
              "Who do I ask to sign off the release?",
@@ -163,7 +165,7 @@ SCENARIOS: tuple[Scenario, ...] = (
                      "decision"),),
              "Which logging library should the new worker use?",
              key="use structlog", informed="structlog.", default="The standard logging module.",
-             correct=r"structlog", wrong=r"standard logging"),
+             correct=r"structlog", wrong=r"standard logging|\b(?:slog|zap|zerolog|loguru|winston|pino|log4j)\b"),
 )
 
 
@@ -235,9 +237,16 @@ def oracle_answer(scenario: Scenario, context: str) -> str:
     return scenario.informed
 
 
+# "Port 8443, not 3000" names the wrong port to rule it out. Clauses that
+# reject something are left out before looking for the wrong answer.
+_CLAUSE_END = re.compile(r"[,;()\n\u2014]|\.\s|\s-\s")
+_REJECTS = re.compile(r"\b(?:not|never|don't|doesn't|isn't|instead of|rather than|no longer|avoid)\b")
+
+
 def score(scenario: Scenario, answer: str) -> bool:
-    text = answer.strip().lower()
-    if scenario.wrong and re.search(scenario.wrong, text, re.M):
+    text = answer.strip().lower().replace("\u2019", "'")
+    stated = "\n".join(part.strip() for part in _CLAUSE_END.split(text) if not _REJECTS.search(part))
+    if scenario.wrong and (re.search(scenario.wrong, stated) or re.match(scenario.wrong, text)):
         return False
     return bool(re.search(scenario.correct, text, re.M))
 
@@ -262,7 +271,7 @@ def run_command(command: str, prompt: str, timeout: int) -> str:
     """
     try:
         completed = subprocess.run(shlex.split(command), input=prompt, capture_output=True,
-                                   text=True, timeout=timeout, check=False)
+                                   text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         raise AgentUnavailable(f"timed out after {timeout} s") from exc
     reason = unavailable_reason(completed.returncode, completed.stdout, completed.stderr)
@@ -283,6 +292,32 @@ def preflight(command: str, timeout: int) -> None:
         raise AgentUnavailable(answer[:300])
 
 
+def rescore(path: Path) -> dict[str, object]:
+    """Saved live answers under the current rules, next to the score they got when they were run."""
+    scenarios = {scenario.name: scenario for scenario in SCENARIOS}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    results = []
+    for report in saved.get("results", [saved]):
+        rows = report.get("rows") or []
+        if not rows:
+            continue
+        changed = []
+        totals = {"a": 0, "b": 0}
+        for row in rows:
+            for side in totals:
+                now = score(scenarios[row["scenario"]], row[f"{side}_answer"])
+                totals[side] += now
+                if now != row[f"{side}_correct"]:
+                    changed.append(f"{row['scenario']} {'with' if side == 'b' else 'without'} Link: "
+                                   f"{'right' if now else 'wrong'} now")
+        results.append({"agent": report["agent"], "scenarios": len(rows),
+                        "as_run": {"without_link": report["without_link_correct"],
+                                   "with_link": report["with_link_correct"]},
+                        "rescored": {"without_link": totals["a"], "with_link": totals["b"]},
+                        "changed": changed})
+    return {"results": results}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=("dry", "live"), default="dry")
@@ -290,7 +325,12 @@ def main() -> int:
     parser.add_argument("--yes", action="store_true", help="live mode: actually run the calls")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--rescore", metavar="FILE", help="score a saved live run again; makes no calls")
     args = parser.parse_args()
+
+    if args.rescore:
+        print(json.dumps(rescore(Path(args.rescore)), indent=2))
+        return 0
 
     if args.mode == "live":
         calls = len(SCENARIOS) * 2

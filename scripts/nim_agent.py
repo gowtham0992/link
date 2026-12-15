@@ -44,11 +44,16 @@ MODELS = ("qwen/qwen4-35b-a3b", "mistralai/mistral-large-4-1t-a52b", "nvidia/nem
 CALLS_PER_MODEL = 25  # 12 scenarios, with and without Link, and one canary
 MAX_TOKENS = 8192  # reasoning models spend most of it before they answer
 TOTAL_SECONDS = 280.0  # every retry included; the A/B gives up on a call at 300
+EMPTY_TRIES = 4
 RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 
 
 class NimError(RuntimeError):
     """No usable answer: an access, quota or network problem, or a cut-off reply."""
+
+
+class EmptyAnswer(NimError):
+    """A reply with nothing in it: hosted models do this now and then, so it is asked again."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -80,7 +85,7 @@ def answer_text(payload: object) -> str:
     text = re.sub(r"<think>.*?</think>", "", str(content), flags=re.S)
     text = text.rsplit("</think>", 1)[-1].strip()  # some templates leave out the opening tag
     if not text:
-        raise NimError("the model returned no answer")
+        raise EmptyAnswer("the model returned no answer")
     return text
 
 
@@ -115,6 +120,10 @@ def ask(model: str, prompt: str, key: str, *, total_seconds: float = TOTAL_SECON
             if exc.code not in RETRY_STATUS:
                 raise NimError(problem) from None
             wait = _retry_after(exc.headers, attempt)
+        except EmptyAnswer as exc:
+            if attempt >= EMPTY_TRIES:
+                raise NimError(f"{exc} (asked {attempt} times)") from None
+            continue
         except ValueError:
             raise NimError(f"{model} did not reply with JSON") from None
         except (OSError, http.client.HTTPException) as exc:  # URLError, timeouts, a dropped reply
