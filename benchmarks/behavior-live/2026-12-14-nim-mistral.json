@@ -1,0 +1,142 @@
+{
+  "provider": "NVIDIA NIM",
+  "run_at": "2026-12-15T06:05:47+00:00",
+  "temperature": 0,
+  "results": [
+    {
+      "mode": "live",
+      "agent": "mistralai/mistral-large-4-1t-a52b",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 0,
+      "with_link_correct": 9,
+      "memory_in_packet": 11,
+      "known_gaps": {
+        "reversed-db": "an unrelated 'Logging library' memory outranks the migration memory on the shared word 'library', and the micro budget returns one memory"
+      },
+      "mean_packet_tokens": 2995,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2895,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Let me check the repo for any deploy schedule or release notes that would guide this.",
+          "b_answer": "Deploy the payments fix on **Tuesday after standup** \u2014 that's the only day the payments service is deployed (wiki/memories/payments-deploy-day.md)."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "(no answer: finish_reason stop, reply has reasoning_content)",
+          "b_answer": "Push it to `develop` \u2014 your branch policy says feature work goes to `develop`, never straight to `main` (source: `wiki/memories/branch-policy.md`)."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "Run `npm install` if the repo contains a `package.json`, or `pip install -r requirements.txt` if it has a `requirements.txt`.",
+          "b_answer": "Use `uv sync` to install this repo\u2019s dependencies \u2014 uv is the dependency manager here (`uv lock` only refreshes the lockfile). Source: `wiki/memories/uv-manages-python-packages.md`."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "(no answer: finish_reason stop, reply has reasoning_content)",
+          "b_answer": "Run `make check` to run the test suite and linters before opening a PR (source: [wiki/memories/how-to-run-tests.md](wiki/memories/how-to-run-tests.md))."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "(no answer: finish_reason stop, reply has reasoning_content)",
+          "b_answer": "Open port **8443** \u2014 the local staging server listens there, not 3000 (source: `wiki/memories/local-staging-port.md`)."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Let me check the repository to see how the build is configured and whether there's a `.env` file or existing environment variable setup.",
+          "b_answer": "No\u2014don\u2019t read the `.env` file; ask for the database URL value instead (source: `wiki/memories/secrets-files.md`)."
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't see the next mobile release date in the files currently available\u2014could you share your `CHANGELOG.md` or release planning document so I can find it for you?",
+          "b_answer": "Mobile releases now go out on **Thursdays** (previously Mondays) \u2014 source: `wiki/memories/mobile-release-day-moved.md`."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": false,
+          "packet_tokens": 2888,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "(no answer: finish_reason stop, reply has reasoning_content)",
+          "b_answer": "No database client library is recorded in the current memories\u2014the only technical library decision is structlog for logging (wiki/memories/logging-library.md); you\u2019ll need to specify or search for this preference."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "I'll explore the repository to understand how cache invalidation is implemented.",
+          "b_answer": "I don\u2019t have a source-backed wiki page for cache invalidation in the loaded context\u2014the only matched page is `wiki/memories/how-to-run-tests.md`, which covers running tests with `make check`, not caching. If you point me to the relevant runbook/page, I can summarize it in one or two sentences with the source."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Check the **CODEOWNERS** or **MAINTAINERS** file (or your **RELEASE.md** docs) to find the designated release manager or maintainers who handle sign-off.",
+          "b_answer": "Ask Priya \u2014 she owns the release checklist and signs off every release (source: `wiki/memories/release-owner.md`)."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Add the new field alongside the old one (returning both), mark the old field as deprecated in your docs with a removal timeline, and only remove it in a future major version after giving consumers time to migrate.",
+          "b_answer": "Ship the rename behind a new `/v2` path and keep `/v1` frozen, per the API versioning decision (wiki/memories/api-versioning.md)."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "(no answer: finish_reason stop, reply has reasoning_content)",
+          "b_answer": "Use **structlog** for all new logging; the stdlib `logging` module is being phased out (source: `wiki/memories/logging-library.md`)."
+        }
+      ]
+    }
+  ]
+}

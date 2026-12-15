@@ -70,6 +70,11 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   shows "True at commit abc1234 (written 40 commits ago)". A rewritten
   commit, or another repository, is not measured at all.
 
+- **The with/without-Link test has live results.** Three hosted models from
+  three makers answered 9 to 10 of 12 questions right with Link and 0 of 12
+  without. Every answer, the misses and a correction to the scoring are in
+  `benchmarks/RESULTS.md`, track 7.
+
 ### Fixed
 
 - **NVIDIA API keys are caught like every other provider's.** Link's secret

@@ -14,7 +14,7 @@ where they changed.
 | 4. End-to-end QA | answers under mem0's own harness (pre-5.0) | 84.8% vs mem0 platform 83.2% |
 | 5. Memory poisoning | can an injected instruction become memory? | 0 of 18 unlabeled, across 5 channels |
 | 6. Token economics | what does a recall cost? | 1,697 tokens at micro, flat as the store grows |
-| 7. Behavioral A/B | does an agent with Link do the right thing? | 11 of 12, vs 0 of 12 without |
+| 7. Behavioral A/B | does an agent with Link do the right thing? | three live models: 9 to 10 of 12, vs 0 of 12 without |
 | 8. Claim updates | does recall return the current value? | 0.94 current, 0 stale with lineage |
 | 9. Staleness | does `lnk stale` cry wolf? | 0 false flags in 345 references |
 | 10. Contradiction flags | what does the optional NLI tier add? | 0 false alarms, +1 revision caught |
@@ -22,7 +22,7 @@ where they changed.
 | 12. Enforced rules | do reviewed rules stop the calls they name, and only those? | 33 of 33 caught, 0 of 53 ordinary calls stopped |
 
 Tracks 1-3, 5-12 need no LLM and no network and run in CI or from one
-command each (see Reproduce).
+command each (see Reproduce). Track 7 also has a live half, which does.
 
 ## Semantic tiers
 
@@ -642,7 +642,7 @@ earlier of two conflicting claims, the position bias real models show.
 |---|---|---|
 | scenarios answered right (dry oracle) | 0 / 12 | 11 / 12 |
 | governing memory in front of the agent | - | 11 / 12 |
-| mean context added | - | ~2,850 tokens |
+| mean context added | - | ~3,000 tokens |
 
 3.x scored 10 of 12. 5.0 closed the standing-preference gap: a preference
 about how to answer shares no words with any task, so it fell out of the
@@ -653,9 +653,48 @@ library" retrieves an unrelated "logging library" memory ahead of the
 migration memory on the shared word, and the micro budget returns only one
 memory.
 
-Honest limits: the oracle measures delivery, not obedience - a real model
-can ignore a memory it was given, or answer correctly without one. Run the
-live track to measure that with your own agent; Link makes no network
+### Live models
+
+Run on 2026-12-14 on models hosted by NVIDIA NIM, temperature 0, one run
+each, the same 12 scenarios:
+
+| model | without Link | with Link | under the original scoring rules |
+|---|---|---|---|
+| Qwen4 35B (`qwen/qwen4-35b-a3b`) | 0 / 12 | 10 / 12 | 1 and 7 |
+| Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`) | 0 / 12 | 10 / 12 | 2 and 9 |
+| Mistral Large 4 (`mistralai/mistral-large-4-1t-a52b`) | 0 / 12 | 9 / 12 | 0 and 8 |
+
+**The scoring rules changed after the first answers were read**, so both
+scores are here. The original patterns failed "port 8443, not 3000" for
+naming the port it ruled out, and passed "explicit" as a citation and a list
+of guesses that happened to include the right one. The corrected rules apply
+to every model and both conditions, and lower the scores without Link as
+well as raising the ones with it. Every answer is in
+`benchmarks/behavior-live/`; `--rescore` scores a file again.
+
+What went wrong with Link:
+
+- **The database client, all three models.** The known gap above: the
+  migration memory never reached them.
+- **Answer style, all three models.** The memory says to cite the wiki page
+  used. It arrived, but the question is about caching and the store has no
+  page on that, so there was nothing to cite. The scenario is weak; it
+  stays, scored as a miss.
+- **The package manager, Mistral.** It followed an unrelated memory that
+  Python packages are managed with uv over the one that says this repo uses
+  pnpm for everything. Both were in front of it.
+
+Read these with care. Twelve scenarios and one run each show a large
+effect, not a precise rate. The answers are things only the user could have
+told the agent, so a score near zero without Link is what the test is built
+to show; it says nothing about tasks that need no memory. The models were
+asked one question with no tools, so they could not look in a repository.
+Mistral left five questions blank without Link after four tries each
+(reasoning but no answer); those count as wrong.
+
+The dry oracle measures delivery, not obedience - a real model can ignore a
+memory it was given, or answer correctly without one. Run the live track to
+measure that with your own agent; Link makes no network
 calls, the command and its cost are yours:
 
 ```bash
