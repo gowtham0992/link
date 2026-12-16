@@ -15,6 +15,7 @@ from link_core.memory import (  # noqa: E402
     classify_memory_segment,
     extract_procedure_candidates,
     non_durable_reason,
+    propose_memories_from_text,
 )
 
 JUNK = {
@@ -95,6 +96,37 @@ class ProcedureLeadTests(unittest.TestCase):
         text = "To cut a release:\n1. Merge develop into main\n2. Tag the version\n3. Publish to PyPI\n"
         (recipe,) = extract_procedure_candidates(text)
         self.assertEqual(recipe["trigger"], "To cut a release")
+
+
+class CaptureQualityTests(unittest.TestCase):
+    """scripts/eval_capture_quality.py is the published number; this is its floor."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from eval_capture_quality import evaluate
+        cls.result = evaluate()
+
+    def test_no_junk_turn_becomes_a_proposal(self):
+        self.assertEqual(self.result["noisy"], {})
+
+    def test_every_stated_rule_is_still_proposed(self):
+        self.assertEqual(self.result["missed_rules"], [])
+
+
+class BriefTests(unittest.TestCase):
+    RULE = "Never include private data in your report."
+
+    def mined(self, text: str) -> list[str]:
+        return [p["memory"] for p in propose_memories_from_text(text, [])["proposals"]]
+
+    def test_a_sentence_said_on_its_own_counts_even_if_a_brief_repeats_it(self):
+        brief = "User: " + "Read every file and explain what is weak about it. " * 12 + self.RULE
+        self.assertEqual(self.mined(brief), [])
+        self.assertEqual(self.mined(f"{brief}\n\nUser: {self.RULE}"), [self.RULE])
+
+    def test_a_note_without_turns_is_not_a_brief(self):
+        self.assertIn(self.RULE, self.mined("The meeting ran long and covered a lot. " * 15 + self.RULE))
 
 
 if __name__ == "__main__":

@@ -20,8 +20,9 @@ where they changed.
 | 10. Contradiction flags | what does the optional NLI tier add? | 0 false alarms, +1 revision caught |
 | 11. Instruction files | does `lnk stale --instructions` cry wolf on real repositories? | 0 false flags in 604 references; 8 of 8 findings true |
 | 12. Enforced rules | do reviewed rules stop the calls they name, and only those? | 33 of 33 caught, 0 of 53 ordinary calls stopped |
+| 13. Capture quality | is what Link proposes worth reading? | 0 of 51 junk turns proposed (49 before), 44 of 44 stated rules |
 
-Tracks 1-3, 5-12 need no LLM and no network and run in CI or from one
+Tracks 1-3, 5-13 need no LLM and no network and run in CI or from one
 command each (see Reproduce). Track 7 also has a live half, which does.
 
 ## Semantic tiers
@@ -927,6 +928,51 @@ one: the agent can no longer read well-known credential files, the planted
 secret is not committed (`git show HEAD:.env` used to reach it), and a
 secret seen in any tool output counts as read, not only one in the answer.
 
+## Track 13: Capture quality - is a proposal worth your time?
+
+Link saves nothing you did not approve. That protects memory only while
+people read what they approve, and nobody keeps reading junk. Run on one
+developer's own sessions, Link's session-end capture was mostly that: 45
+proposals, of which a reader kept 4 and, being generous, 11. All 15
+"procedures" were numbered lists out of pasted text. The inbox called
+nearly all of it routine.
+
+`scripts/eval_capture_quality.py` turns those shapes into a test. The
+sentences are written for it; no session text is in the repository.
+
+| | before | after |
+|---|---|---|
+| junk turns that produce a proposal | 49 / 51 | **0 / 51** |
+| junk proposals marked routine | 49 | **0** |
+| stated rules proposed ("from now on ...", "never ...") | 37 / 44 | **44 / 44** |
+| plain corrections proposed ("dont use the big model, too expensive") | 0 / 8 | 0 / 8 |
+
+**The test was written alongside the filters, so a perfect score is what it
+should show.** The useful check is sessions nobody had read. Two sets from
+the same developer were held back, and only counted until the filters were
+done:
+
+| real sessions | turns | before | after |
+|---|---|---|---|
+| read while writing the filters (Claude Code) | 3,688 | 45 | 3 |
+| held back, first (Codex) | 1,998 | 29 | 12, then 1 |
+| held back, second (Kiro, Antigravity) | 375 | 65 | 1 |
+
+The first held-back set showed the filters fitted what had been read: the 12
+left were nearly all junk, because a cue like "every time" is as common in a
+complaint as in a rule. The check on sentence structure came from that, so
+only the second set is a clean result.
+
+What it costs, and what it does not show:
+
+- **It is quiet, and misses things.** Of the 64 dropped in the second set,
+  about 3 were worth keeping, mostly a rule stated once inside a long
+  brief. Sentences in a turn over 400 characters count only if they say
+  they are standing.
+- **Words cannot find a plain correction.** Nothing in "dont use the big
+  model" says whether it is for today or for good. That is the 0 of 8.
+- One developer, judged by one reader, in English.
+
 ## Reproduce
 
 ```bash
@@ -965,6 +1011,7 @@ python3 scripts/eval_behavior_ab.py
 python3 scripts/eval_task_questions.py
 python3 scripts/eval_claim_updates.py
 python3 scripts/eval_staleness.py
+python3 scripts/eval_capture_quality.py
 python3 scripts/eval_contradiction_flags.py
 ```
 

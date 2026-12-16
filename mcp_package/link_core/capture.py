@@ -22,6 +22,7 @@ from .memory import (
     proposal_fingerprint,
     propose_memories_from_text,
     slugify,
+    states_standing_rule,
 )
 from .security import (
     injected_instruction_warnings,
@@ -594,8 +595,8 @@ def proposal_attention(
 
     Approval only protects anything while people read what they approve. So
     the proposals that can do harm are named, and the rest are routine: a
-    routine proposal is something you said, that contradicts nothing you have
-    already approved. Accepting routine ones in one go still saves nothing
+    routine proposal is something you said, in words that make it a standing
+    rule, that contradicts nothing you have already approved. Accepting routine ones in one go still saves nothing
     you did not click on; it just keeps the reading for the ones that need it.
 
     Lexical checks only, no model load: the inbox reads this on every refresh.
@@ -624,6 +625,11 @@ def proposal_attention(
         if untrusted:
             reasons.append({"kind": "read",
                             "detail": f"the session read {untrusted} content and this may be from it"})
+    if not reasons:
+        if str(proposal.get("memory_type") or "") == "procedure":
+            reasons.append({"kind": "unsure", "detail": "steps found in the session: check they are a recipe you reuse"})
+        elif not states_standing_rule(memory):
+            reasons.append({"kind": "unsure", "detail": "may be about one moment, not a rule to keep"})
     conflicts = memory_conflict_candidates(
         records, memory, title or None,
         str(proposal.get("memory_type") or "note"),
@@ -1146,6 +1152,8 @@ def capture_records(
             "untrusted_inputs": [part.strip() for part in str(meta.get("untrusted_inputs") or "").split(",")
                                  if part.strip()],
             "mined_from_user_turns": from_user,
+            # Written by the session-end hook, not saved by the person.
+            "automatic": bool(str(meta.get("conversation") or "").strip()),
             "commands": command_builder(rel),
         })
     records.sort(key=lambda item: (str(item["date_captured"]), str(item["path"])), reverse=True)
@@ -1258,9 +1266,12 @@ def render_capture_inbox_text(payload: dict[str, object]) -> str:
         routine = capture.get("routine_count")
         if isinstance(routine, int) and routine and isinstance(remaining, int) and remaining \
                 and commands.get("accept_routine"):
-            lines.append(f"   Routine: {routine} of {remaining} — yours, and contradict nothing: "
+            lines.append(f"   Routine: {routine} of {remaining} — your standing rules, and contradict nothing: "
                          f"{commands.get('accept_routine')}")
-        lines.append(f"   Accept: {commands.get('accept')}")
+        if total == 0:
+            lines.append("   Nothing in it reads as memory.")
+        else:
+            lines.append(f"   Accept: {commands.get('accept')}")
         if secret_warnings:
             lines.append(f"   Redact: {commands.get('redact')}")
         lines.append(f"   Delete: {commands.get('delete')}")
@@ -1434,7 +1445,13 @@ def capture_review_summary(
         project=project,
         commands_for=commands_for,
     )
-    captures = payload["captures"] if isinstance(payload.get("captures"), list) else []
+    listed = payload["captures"] if isinstance(payload.get("captures"), list) else []
+    # A session capture with nothing left to decide is not a thing to review.
+    # (The inbox still lists it; `dedup-captures` clears it.)
+    captures = [
+        item for item in listed
+        if item.get("remaining_count") or item.get("warning_count") or not item.get("automatic")
+    ]
     return {
         "count": len(captures),
         "warning_count": int(payload.get("warning_count") or 0),

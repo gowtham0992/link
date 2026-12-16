@@ -134,7 +134,13 @@ class AttentionRuleTests(unittest.TestCase):
         self.assertEqual(self.attention({"memory": "Use pnpm."}, meta={"untrusted_inputs": "web"},
                                         from_user=False), ["read"])
         # Mined from the user's own turns: the words are theirs even so.
-        self.assertEqual(self.attention({"memory": "Use pnpm."}, meta={"untrusted_inputs": "web"}), [])
+        self.assertEqual(self.attention({"memory": "Always use pnpm."}, meta={"untrusted_inputs": "web"}), [])
+
+    def test_what_may_be_about_one_moment_is_never_routine(self):
+        self.assertEqual(self.attention({"memory": "Use pnpm."}), ["unsure"])
+        self.assertEqual(self.attention({"memory": "User works in cloud architecture."}), ["unsure"])
+        steps = {"memory": "To cut a release:\n1. Merge\n2. Always tag\n3. Publish", "memory_type": "procedure"}
+        self.assertEqual(self.attention(steps), ["unsure"])
 
     def test_a_proposal_with_a_redacted_secret_is_never_routine(self):
         self.assertIn("secret", self.attention({"memory": "We decided the deploy token is [redacted-secret]."}))

@@ -48,7 +48,7 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 - **The inbox says which proposals need reading.** Approval only protects
   anything while people read what they approve; asked to approve
   everything, people stop reading. Each proposal is now either routine
-  (your own words, contradicting nothing you approved) or marked "look
+  (a standing rule in your own words, contradicting nothing you approved) or marked "look
   first" with the reason: it contradicts a named memory, it came from
   something an agent read (another agent's store, an imported file, a
   session that read the web), or it reads like an injected instruction.
@@ -78,6 +78,17 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **Session capture stopped proposing junk.** On one developer's real
+  sessions most of what it proposed was never memory: requests for right
+  now ("I need a review of the parser"), sentences out of long pasted
+  briefs, numbered lists taken for recipes, half sentences. Those are
+  dropped, "every time" and "always" count only in a sentence that says
+  what to do, and a list is a procedure only under a line that offers one
+  ("To cut a release:"). On sessions held back as a check, 65 proposals
+  became 1. A rule stated only inside a long brief is now missed unless it
+  says it is standing. Captures already in your inbox are read the new
+  way; `lnk dedup-captures` clears the ones left empty, and an empty one no
+  longer counts as waiting. Measured in `benchmarks/RESULTS.md`, track 13.
 - **The smallest recall packet misses fewer memories.** It carries one
   memory, and a long question could put the wrong one first on a stray
   shared word. When another close match covers two or more words of the

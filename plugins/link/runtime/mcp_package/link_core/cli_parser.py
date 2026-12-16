@@ -367,7 +367,7 @@ def build_cli_parser(
     accept_capture_cmd.add_argument("target", nargs="?", default=".")
     accept_capture_cmd.add_argument("--index", type=int, default=1, help="1-based proposal index to accept")
     accept_capture_cmd.add_argument("--all", action="store_true", dest="accept_all", help="accept every proposal in this capture (duplicates, conflicts and injection-shaped proposals are skipped and reported)")
-    accept_capture_cmd.add_argument("--routine", action="store_true", help="accept only the routine proposals: things you said that contradict nothing you have approved. Anything an agent read elsewhere, or that conflicts with a memory, is left for a look of its own")
+    accept_capture_cmd.add_argument("--routine", action="store_true", help="accept only the routine proposals: standing rules you stated that contradict nothing you have approved. Anything an agent read elsewhere, or that conflicts with a memory, is left for a look of its own")
     accept_capture_cmd.add_argument("--replace", action="store_true", help="when the proposal contradicts one memory, archive that memory with lineage and keep this one as the single live version")
     accept_capture_cmd.add_argument("--title", default=None, help="override accepted memory title")
     accept_capture_cmd.add_argument("--type", dest="memory_type", choices=MEMORY_TYPES, default=None)

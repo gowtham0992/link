@@ -794,8 +794,8 @@ struct PopoverView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(LinkBrand.rust)
                         .controlSize(.small)
-                        .help("Save the proposals that are your own words and contradict nothing you approved. " +
-                              "Anything that conflicts with a memory or came from something an agent read stays here for a look.")
+                        .help("Save the standing rules you stated that contradict nothing you approved. " +
+                              "Anything that conflicts with a memory, came from something an agent read, or may be a one-off stays here for a look.")
                 }
                 if captures.count > 0 {
                     if captures.routineCount > 0 {
