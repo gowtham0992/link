@@ -59,7 +59,7 @@ class AgentHooksCoreTests(unittest.TestCase):
         self.assertIn("hooks.json", str(payload["settings_path"]))
         self.assertIn(".codex", str(payload["settings_path"]))
         snippet = json.loads(str(payload["snippet"]))
-        self.assertEqual(list(snippet["hooks"].keys()), ["SessionStart", "PreToolUse"])
+        self.assertEqual(list(snippet["hooks"].keys()), ["SessionStart", "UserPromptSubmit", "PreToolUse"])
         self.assertEqual(snippet["hooks"]["PreToolUse"][0]["matcher"], "Bash|apply_patch")
         self.assertIn("--emit codex", str(payload["events"]["PreToolUse"]))
         self.assertTrue(any("no session-end hook event" in item for item in payload["behavior"]))

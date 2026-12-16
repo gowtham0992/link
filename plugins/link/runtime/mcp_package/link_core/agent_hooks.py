@@ -122,6 +122,7 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         aliases=("codex",),
         default_settings="~/.codex/hooks.json",
         end_event=None,
+        guard_event="UserPromptSubmit",
         pre_tool=(("PreToolUse", "Bash|apply_patch"),),
         pre_tool_emit="codex",
         restart_hint=(
@@ -852,6 +853,12 @@ def _as_message_entry(entry: dict[str, object]) -> dict[str, object]:
     return {**entry, "type": "user", "message": {"content": attachment.get("prompt")}}
 
 
+def strip_unsaid(text: str) -> str:
+    """A typed message without what was pasted or injected into it; '' when it carries Link's own output."""
+    text = _PASTED_RE.sub("\n", _SYSTEM_REMINDER_RE.sub("", text)).strip()
+    return "" if any(marker in text for marker in LINK_ECHO_MARKERS) else text
+
+
 def transcript_user_text(entry: dict[str, object]) -> str:
     """What the person typed in this transcript entry, or an empty string."""
     entry = _as_message_entry(entry)
@@ -862,14 +869,10 @@ def transcript_user_text(entry: dict[str, object]) -> str:
         return ""
     kept: list[str] = []
     for block in _content_blocks(message.get("content")):
-        cleaned = _PASTED_RE.sub("\n", _SYSTEM_REMINDER_RE.sub("", block)).strip()
-        if not cleaned:
-            continue
-        if _harness_reason(entry, block):
+        if _harness_reason(entry, block) and _SYSTEM_REMINDER_RE.sub("", block).strip():
             return ""
-        kept.append(cleaned)
-    text = "\n".join(kept)
-    return "" if any(marker in text for marker in LINK_ECHO_MARKERS) else text
+        kept.append(strip_unsaid(block))
+    return strip_unsaid("\n".join(text for text in kept if text))
 
 
 def extract_transcript_text(

@@ -994,9 +994,13 @@ any writing". The quote check cannot catch that, which is why every
 suggestion is shown with its quote and none is routine.
 
 This is 16 short messages we wrote, one model, one run. The model saw each
-message alone with the reminder text, not a long session, so it does not
-show how often an agent at work acts on the reminder. The raw answers are in
-`benchmarks/suggestions-live/`.
+message alone, always with the reminder text. In use the prompt hook decides
+when to remind by the words in a message, and it fires on 4 of these 8
+corrections; the session brief covers the rest by saying it once at the
+start. `scripts/eval_live_suggestions.py` measures the whole path: real
+Claude Code or Codex sessions doing work in a throwaway repository, with
+Link's own hooks. No run of it is published yet. The raw answers of the run
+above are in `benchmarks/suggestions-live/`.
 
 ## Reproduce
 

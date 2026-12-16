@@ -14,12 +14,15 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   the session can judge that. It suggests the rule with your exact words,
   and Link looks for them in the messages you typed in that session; words
   you did not type are refused, and so are words from text you pasted, tool
-  output, subagents or other sessions. Where Link cannot see the session
-  (agents other than Claude Code), the suggestion says so. Every suggestion
-  is shown with the quote, is never routine, and waits for your approval;
-  at most ten wait at once. In Claude Code the per-prompt hook reminds the
-  agent when a message sounds like a correction, with a cooldown. MCP:
-  `admin` action `suggest`.
+  output or subagents. Claude Code and Codex name their session, so there a
+  quote you did not type is refused. For Cursor, Kiro and Antigravity Link
+  looks in the recent sessions on your machine; what it cannot find is kept
+  and marked unchecked. Every suggestion is shown with the quote, is never
+  routine, and waits for your approval; at most ten wait at once. The
+  session brief tells the agent about it, and in Claude Code and Codex a
+  per-prompt hook reminds it when a message sounds like a correction, with a
+  cooldown. MCP: `admin` action `suggest`. On Codex this is one more hook:
+  run `lnk setup` again and approve it when Codex asks.
 - **Link is a Claude Code plugin.** `claude plugin marketplace add
   gowtham0992/link`, then `claude plugin install link@link-memory`. It
   carries Link's whole runtime, so there is no package to install, and it

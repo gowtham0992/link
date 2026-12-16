@@ -601,6 +601,7 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
             "To give day-one recall real project context, seed allowlisted repo docs: "
             f"{display_command(['lnk', 'seed', '.', target])} (source-backed, no durable memory).",
             "Save durable memory only after the user explicitly approves it.",
+            _suggest_hint(target),
         ])
         return 0, "\n".join(lines)
 
@@ -650,8 +651,19 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
         "Use this brief before asking the user to repeat durable context. "
         f"For task-specific context: {display_command(['lnk', 'query', '<topic>', target, '--budget', 'micro'])} "
         "or the Link MCP recall tool. Save durable memory only after explicit user approval.",
+        _suggest_hint(target),
     ])
     return 0, "\n".join(lines)
+
+
+def _suggest_hint(target: object) -> str:
+    """Said once in every session, because no list of words catches every correction."""
+    command = display_command(["lnk", "suggest", "<the rule>", str(target), "--quote", "<their exact words>"])
+    return (
+        "When the user corrects you or states a rule that should outlive the task, suggest it then, beside the work: "
+        f"{command} (or MCP admin action=suggest). Link checks the quote and they approve it later. "
+        "Not for a request that is only about the work at hand."
+    )
 
 
 def printable_streams() -> None:

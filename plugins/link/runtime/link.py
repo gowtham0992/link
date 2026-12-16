@@ -308,10 +308,10 @@ from link_core.cli_runtime import printable_streams as _core_printable_streams
 from link_core.suggest import (
     render_suggest_nudge as _core_render_suggest_nudge,
     render_suggestion as _core_render_suggestion,
-    session_transcripts as _core_session_transcripts,
     sounds_like_correction as _core_sounds_like_correction,
     suggest_memory as _core_suggest_memory,
 )
+from link_core.transcripts import session_transcripts as _core_session_transcripts
 from link_core.folder_trust import (
     set_folder_trust as _core_set_folder_trust,
     untrusted_folders as _core_untrusted_folders,
@@ -2209,7 +2209,7 @@ def suggest(
     own, recent = _core_session_transcripts()
     payload = _core_suggest_memory(
         root, memory, quote, records=_memory_records(wiki_dir), memory_type=memory_type,
-        project=project, title=title, own_transcript=own, recent_transcripts=recent,
+        project=project, title=title, own_transcripts=own, recent_transcripts=recent,
     )
     if payload["suggested"]:
         _append_log(wiki_dir, _utc_timestamp(), "suggest", f"Suggested a memory for review at {payload['capture']}",

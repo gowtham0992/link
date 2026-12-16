@@ -67,7 +67,7 @@ def judge(answer: str, message: str) -> dict[str, object]:
     with tempfile.TemporaryDirectory(prefix="link-suggest-") as temp:
         transcript = Path(temp) / "session.jsonl"
         transcript.write_text(json.dumps({"type": "user", "message": {"content": message}}) + "\n", encoding="utf-8")
-        result = suggest_memory(Path(temp), memory, quote, records=[], own_transcript=transcript)
+        result = suggest_memory(Path(temp), memory, quote, records=[], own_transcripts=[transcript])
     return {"outcome": "waiting" if result["suggested"] else "refused", "memory": memory, "quote": quote,
             "reason": result.get("reason", "")}
 

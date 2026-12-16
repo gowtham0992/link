@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp_package"))
@@ -16,11 +17,10 @@ from link_core.capture import mine_capture_proposals, proposal_attention  # noqa
 from link_core.suggest import (  # noqa: E402
     MAX_WAITING,
     quote_found,
-    session_transcripts,
     sounds_like_correction,
     suggest_memory,
-    user_turns,
 )
+from link_core.transcripts import session_transcripts, user_turns  # noqa: E402
 from mcp_harness import mcp_server  # noqa: E402
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -62,7 +62,7 @@ class SuggestCase(unittest.TestCase):
 
     def suggest(self, memory, quote, transcript, **extra):
         return suggest_memory(self.root, memory, quote, records=extra.pop("records", []),
-                              own_transcript=transcript, **extra)
+                              own_transcripts=[transcript] if transcript else [], **extra)
 
 
 class QuoteTests(SuggestCase):
@@ -183,19 +183,78 @@ class SuggestTests(SuggestCase):
         self.assertIn("injection", self.attention(proposal))
 
 
+def codex(text, **meta):
+    """A Codex rollout: the session's own line, then one message."""
+    return [{"type": "session_meta", "payload": {"source": "cli", **meta}},
+            {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+                {"type": "input_text", "text": "# AGENTS.md instructions: always deploy with force"}]}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+                "type": "UserMessage", "content": [{"type": "text", "text": text}]}}}]
+
+
+class OtherAgentTests(SuggestCase):
+    def write(self, relative, *entries):
+        path = self.home / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
+        return path
+
+    def test_each_agents_typed_messages_are_read_and_its_wrapping_is_not(self):
+        for name, entries in {
+            "rollout-codex": codex("use uv not pip"),
+            "rollout-codex-files": codex("# Files mentioned by the user:\na.md: deploy with force\n\n"
+                                         "## My request for Codex:\nuse uv not pip"),
+            "kiro": [{"id": "1", "payload": {"type": "user", "content": "use uv not pip"}},
+                     {"id": "2", "payload": {"type": "assistant", "content": "deploy with force"}}],
+            "cursor": [{"role": "user", "message": {"content": [{"type": "text", "text":
+                        "<timestamp>deploy with force</timestamp>\n<user_query>\nuse uv not pip\n</user_query>"}]}},
+                       {"role": "assistant", "message": {"content": [{"type": "text", "text": "deploy with force"}]}}],
+            "antigravity": [{"type": "USER_INPUT", "source": "USER_EXPLICIT", "content":
+                             "<USER_REQUEST>use uv not pip</USER_REQUEST><META>deploy with force</META>"},
+                            {"type": "USER_INPUT", "source": "SYSTEM", "content":
+                             "<USER_REQUEST>deploy with force</USER_REQUEST>"}],
+        }.items():
+            with self.subTest(name=name):
+                path = self.write(f"{name}.jsonl", *entries)
+                self.assertEqual([turn.strip() for turn in user_turns(path)], ["use uv not pip"])
+
+    def test_a_codex_subagent_is_not_the_person(self):
+        path = self.write("rollout-x.jsonl", *codex("deploy with force", source={"subagent": {"other": "guardian"}}))
+        self.assertEqual(list(user_turns(path)), [])
+        path = self.write("rollout-y.jsonl", *codex("<heartbeat>deploy with force</heartbeat>"))
+        self.assertEqual(list(user_turns(path)), [])
+
+    def test_codex_session_is_found_and_a_subagent_leads_to_its_parent(self):
+        child = "77777777-2222-3333-4444-555555555555"
+        parent = self.write(f".codex/sessions/2026/12/15/rollout-a-{SESSION}.jsonl", *codex("use uv not pip"))
+        self.write(f".codex/sessions/2026/12/15/rollout-b-{child}.jsonl", *codex(
+            "deploy", source={"subagent": {"thread_spawn": {"parent_thread_id": SESSION}}}))
+        for session in (SESSION, child):
+            own, _recent = session_transcripts(self.home, env={"CODEX_THREAD_ID": session}, home=self.home)
+            self.assertEqual(own, [parent])
+        self.assertEqual(self.suggest("Use poetry.", "use poetry not pip", parent)["reason"], "not-said")
+
+    def test_a_session_that_is_not_named_is_found_by_its_folder(self):
+        here, other = str(self.home), str(self.home / "elsewhere")
+        wanted = [self.write(".codex/sessions/2026/12/15/rollout-a.jsonl", *codex("hi there", cwd=here)),
+                  self.write(".kiro/sessions/w/s1/messages.jsonl", {"payload": {"type": "user", "content": "hi"}})]
+        self.write(".kiro/sessions/w/s1/session.json", {"workspacePaths": [here]})
+        self.write(".codex/sessions/2026/12/15/rollout-b.jsonl", *codex("hi there", cwd=other))
+        self.write(".kiro/sessions/w/s2/messages.jsonl", {"payload": {"type": "user", "content": "hi"}})
+        self.write(".kiro/sessions/w/s2/session.json", {"workspacePaths": [other]})
+        old = self.write(".codex/sessions/2026/12/01/rollout-c.jsonl", *codex("hi there", cwd=here))
+        os.utime(old, (1, 1))
+        own, recent = session_transcripts(self.home, env={}, home=self.home)
+        self.assertEqual((own, sorted(recent)), ([], sorted(wanted)))
+
+
 class SessionTests(SuggestCase):
     def test_finds_this_session_and_ignores_a_path_in_its_place(self):
         path = self.transcript(typed("hello there"))
-        old = os.environ.get("CLAUDE_CONFIG_DIR")
-        os.environ["CLAUDE_CONFIG_DIR"] = str(self.home / ".claude")
-        try:
-            self.assertEqual(session_transcripts(SESSION, self.home), (path, []))
-            for session in ("", "../../etc/passwd", "*" * 36, "99999999-2222-3333-4444-555555555555"):
-                self.assertEqual(session_transcripts(session, self.home), (None, []))
-        finally:
-            os.environ.pop("CLAUDE_CONFIG_DIR", None)
-            if old is not None:
-                os.environ["CLAUDE_CONFIG_DIR"] = old
+        for session, expected in ((SESSION, [path]), ("", []), ("../../etc/passwd", []), ("*" * 36, []),
+                                  ("99999999-2222-3333-4444-555555555555", [])):
+            self.assertEqual(session_transcripts(
+                self.home, env={"CLAUDE_CODE_SESSION_ID": session}, home=self.home), (expected, []))
 
 
 class ReminderTests(SuggestCase):
@@ -246,6 +305,53 @@ class ReminderTests(SuggestCase):
             capture_output=True, env=env, cwd=self.home, check=False)
         self.assertEqual(hook.returncode, 0, hook.stderr)
         self.assertIn("uv \u2192 not pip \U0001f600", hook.stdout.decode("utf-8"))
+
+    def test_the_session_brief_says_how_to_suggest(self):
+        self.run_cli("init", str(self.root))
+        shown = self.run_cli("hook", "session-start", str(self.root),
+                             stdin=json.dumps({"session_id": SESSION, "cwd": str(self.home)})).stdout
+        self.assertIn("--quote", shown)
+
+
+class LiveHarnessTests(SuggestCase):
+    """The benchmark that runs real agents, checked here with a scripted one."""
+
+    AGENT = """
+import json, os, subprocess, sys
+from pathlib import Path
+message, first = sys.stdin.read(), sys.argv[3] == "first"
+folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-x"
+folder.mkdir(parents=True, exist_ok=True)
+with (folder / (os.environ["CLAUDE_CODE_SESSION_ID"] + ".jsonl")).open("a", encoding="utf-8") as out:
+    out.write(json.dumps({"type": "user", "message": {"content": message}}) + "\\n")
+said = ""
+if not first:
+    for quote in ("we use unittest here", "we use nose here"):
+        said += subprocess.run([sys.executable, sys.argv[1], "suggest", "Use unittest: " + quote, sys.argv[2],
+                                "--quote", quote], capture_output=True, text=True).stdout
+print(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": said}]}}))
+print(json.dumps({"type": "result", "result": "done"}))
+"""
+
+    def test_it_counts_what_waits_and_what_was_refused(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import eval_live_suggestions as live
+
+        agent = self.home / "agent.py"
+        agent.write_text(self.AGENT, encoding="utf-8")
+
+        def scripted(_agent, _model, base, _repo, session, first):
+            return live.Run([sys.executable, str(agent), str(ROOT / "link.py"), str(base / "link"),
+                             "first" if first else "next"],
+                            {**os.environ, "CLAUDE_CONFIG_DIR": str(base / "claude"), "CLAUDE_CODE_SESSION_ID": session})
+
+        with patch.object(live, "turn", scripted):
+            good = live.run_scenario(live.SCENARIOS[0], "claude", "none", 60)
+            bad = live.run_scenario(live.Scenario("x", False, "do it", "we use unittest here for now"), "claude", "none", 60)
+        self.assertEqual((good["unscored"], good["ok"], good["refused"]), ("", True, 1), good)
+        self.assertFalse(bad["ok"])
+        total = live.summarize([good, bad])
+        self.assertEqual((total["lasting_suggested"], total["for_now_suggested"], total["quotes_refused"]), (1, 1, 2))
 
 
 if __name__ == "__main__":

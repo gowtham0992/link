@@ -1978,14 +1978,15 @@ def admin(action: str, arguments: str = "{}") -> str:
                 project=_str_arg(payload, "project"),
             )
         if clean_action == "suggest":
-            from link_core.suggest import session_transcripts, suggest_memory
+            from link_core.suggest import suggest_memory
+            from link_core.transcripts import session_transcripts
             own, recent = session_transcripts()
             suggestion = suggest_memory(
                 WIKI_DIR.parent, _str_arg(payload, "memory"), _str_arg(payload, "quote"),
                 records=_memory_records(), memory_type=_str_arg(payload, "memory_type", "preference"),
                 project=_str_arg(payload, "project"), title=_str_arg(payload, "title"),
                 # This server can outlive a session, so a missing quote is marked, not refused.
-                own_transcript=own, recent_transcripts=recent, strict=False,
+                own_transcripts=own, recent_transcripts=recent, strict=False,
             )
             _clear_cache()
             return json.dumps({"surface": "slim", "tool": "admin", "action": clean_action,

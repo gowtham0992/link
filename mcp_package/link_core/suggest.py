@@ -11,14 +11,10 @@ waits for the person.
 """
 from __future__ import annotations
 
-import json
-import os
 import re
-import time
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from .agent_hooks import transcript_user_text
 from .capture import (
     load_dismissed_fingerprints,
     pending_proposal_fingerprints,
@@ -33,12 +29,11 @@ from .memory import (
     normalize_project,
     proposal_title,
 )
+from .transcripts import user_turns
 
 MEMORY_LIMIT = 400
 QUOTE_LIMIT = 400
 MAX_WAITING = 10  # an inbox nobody can read protects nothing
-RECENT_SECONDS = 24 * 3600
-RECENT_TRANSCRIPTS = 5
 SUGGESTION_SOURCE = "suggestion"
 
 _QUOTE_MARKS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
@@ -48,55 +43,6 @@ def normalize_quote(text: str) -> str:
     """Compare what was typed, not how it was copied: case, spacing, curly quotes."""
     flat = " ".join(str(text or "").translate(_QUOTE_MARKS).lower().split())
     return flat.strip(" \"'`.!,;:")
-
-
-def _claude_projects_dir() -> Path:
-    configured = os.environ.get("CLAUDE_CONFIG_DIR")
-    return (Path(configured).expanduser() if configured else Path.home() / ".claude") / "projects"
-
-
-def session_transcripts(session_id: str | None = None, cwd: Path | None = None) -> tuple[Path | None, list[Path]]:
-    """This session's transcript, and other recent ones from the same folder.
-
-    Claude Code names the session in the environment of what it runs. An MCP
-    server outlives `/clear`, so its session can be the previous one; the
-    recent transcripts of the same folder cover that.
-    """
-    projects = _claude_projects_dir()
-    session = session_id if session_id is not None else os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    own: Path | None = None
-    if re.fullmatch(r"[A-Za-z0-9-]{8,64}", session or "") and projects.is_dir():
-        own = next(iter(projects.glob(f"*/{session}.jsonl")), None)
-    folder = own.parent if own else projects / re.sub(r"[^A-Za-z0-9]", "-", str((cwd or Path.cwd()).resolve()))
-    recent: list[tuple[float, Path]] = []
-    if folder.is_dir():
-        for path in folder.glob("*.jsonl"):
-            try:
-                changed = path.stat().st_mtime
-            except OSError:
-                continue
-            if path != own and time.time() - changed < RECENT_SECONDS:
-                recent.append((changed, path))
-    return own, [path for _, path in sorted(recent, reverse=True)[:RECENT_TRANSCRIPTS]]
-
-
-def user_turns(transcript: Path) -> Iterator[str]:
-    """The person's own messages, read line by line: a transcript can be 100 MB."""
-    try:
-        with transcript.open("rb") as handle:
-            for raw in handle:
-                # Most of the file is tool output; only parse what can be a message.
-                if b'"user"' not in raw and b"queued_command" not in raw:
-                    continue
-                try:
-                    entry = json.loads(raw)
-                except ValueError:
-                    continue
-                text = transcript_user_text(entry) if isinstance(entry, dict) else ""
-                if text:
-                    yield text
-    except OSError:
-        return
 
 
 def quote_found(quote: str, transcripts: Iterable[Path]) -> bool:
@@ -121,15 +67,15 @@ def suggest_memory(
     memory_type: str = "preference",
     project: str = "",
     title: str = "",
-    own_transcript: Path | None = None,
+    own_transcripts: Iterable[Path] = (),
     recent_transcripts: Iterable[Path] = (),
     strict: bool = True,
 ) -> dict[str, object]:
     """Put one quoted suggestion in the inbox, or say why not.
 
-    `strict` refuses a quote that is not in this session's transcript. Where
-    the transcript cannot be known (another agent, a long-lived MCP server),
-    the suggestion is kept and marked as unchecked for the person.
+    `strict` refuses a quote that is not in this session. Where the session
+    cannot be known (an agent that does not name it, a long-lived MCP
+    server), the suggestion is kept and marked as unchecked for the person.
     """
     memory = " ".join(str(memory or "").split())
     quote = " ".join(str(quote or "").split())
@@ -142,9 +88,10 @@ def suggest_memory(
     if memory_type not in MEMORY_TYPES:
         return _refused("type", f"Unknown type: {memory_type}. Use one of: {', '.join(sorted(MEMORY_TYPES))}.")
 
-    recent = list(recent_transcripts)
-    found = quote_found(quote, [path for path in (own_transcript, *recent) if path])
-    if not found and strict and own_transcript is not None:
+    own = list(own_transcripts)
+    in_session = quote_found(quote, own)
+    found = in_session or quote_found(quote, recent_transcripts)
+    if not found and strict and own:
         return _refused(
             "not-said",
             "Those words are not in the user's messages. Quote them exactly as typed, typos included. "
@@ -189,6 +136,7 @@ def suggest_memory(
         "memory": memory,
         "quote": quote,
         "quote_found": found,
+        "quote_source": "this session" if in_session else "a recent session here" if found else "",
         "secret_warnings": capture["secret_warnings"],
         "message": "Waiting for the user's OK. Nothing is saved until they accept it.",
     }
@@ -212,7 +160,7 @@ def waiting_suggestions(root: Path) -> list[Path]:
 def render_suggestion(payload: Mapping[str, object]) -> str:
     if not payload.get("suggested"):
         return f"Not suggested: {payload.get('message')}"
-    checked = "found in this session" if payload.get("quote_found") else "Link could not check this quote"
+    checked = f"found in {payload.get('quote_source')}" if payload.get("quote_found") else "Link could not check this quote"
     return (
         f"Suggested: {payload.get('memory')}\n"
         f"  The user said: \"{payload.get('quote')}\" ({checked})\n"

@@ -70,7 +70,7 @@ What each agent gets depends on what it lets Link plug into:
 |---|---|---|---|---|
 | Claude Code | hooks, MCP, compiled files | start, end, every prompt | shell, file reads and writes, Grep; asks you | yes |
 | Cursor | hooks, MCP, compiled rules | start, end | shell (asks you); file reads and writes (held) | no |
-| Codex | start hook, MCP, `~/.codex/AGENTS.md` | start | shell commands and patches (held) | no |
+| Codex | start and prompt hooks, MCP, `~/.codex/AGENTS.md` | start | shell commands and patches (held) | no |
 | Gemini CLI | start hook, MCP, `GEMINI.md` | start | shell, file reads and writes; asks you | no |
 | Antigravity | start hook, MCP | start | shell, file reads and writes; asks you | no |
 | Copilot CLI and VS Code | start hook, MCP (VS Code, per project), compiled files | start | shell, file reads and writes; asks you (a block in autopilot; the cloud agent never sees Link's hooks) | no |
