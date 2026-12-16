@@ -90,6 +90,9 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **An emoji or arrow in a memory no longer fails a command on Windows.** A
+  terminal on a legacy code page stopped `lnk` with "charmap codec can't
+  encode". It now prints `?` for what it cannot show.
 - **Messages typed while the agent is working count as yours.** Claude Code
   stores them differently, so session capture never read them, and people
   correct an agent at just that moment.

@@ -206,10 +206,11 @@ class ReminderTests(SuggestCase):
         for text in ("what time is it there", "fix the failing test", "yes", "", "never mind " + "x" * 400):
             self.assertFalse(sounds_like_correction(text), text)
 
-    def run_cli(self, *args, stdin="", session=SESSION):
-        env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.home / ".claude"), "CLAUDE_CODE_SESSION_ID": session}
+    def run_cli(self, *args, stdin="", session=SESSION, encoding="utf-8"):
+        env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.home / ".claude"), "CLAUDE_CODE_SESSION_ID": session,
+               "PYTHONIOENCODING": encoding}
         return subprocess.run([sys.executable, str(ROOT / "link.py"), *args], input=stdin, capture_output=True,
-                              text=True, encoding="utf-8", env=env, cwd=self.home, check=False)
+                              text=True, encoding=encoding, env=env, cwd=self.home, check=False)
 
     def test_the_hook_reminds_once_and_its_command_works(self):
         self.assertEqual(self.run_cli("init", str(self.root)).returncode, 0)
@@ -226,6 +227,25 @@ class ReminderTests(SuggestCase):
         self.assertEqual(made_up.returncode, 1)
         shown = self.run_cli("capture-inbox", str(self.root)).stdout
         self.assertIn("You said: “use uv not pip”", shown)
+
+    def test_a_quote_the_terminal_cannot_print_does_not_crash(self):
+        self.run_cli("init", str(self.root))
+        self.transcript(typed("use uv \u2192 not pip \U0001f600"))
+        # ASCII arguments only: the pipe's encoding is what is under test.
+        done = self.suggest("Use uv \u2192 not pip.", "uv \u2192 not pip \U0001f600",
+                            self.home / ".claude" / "projects" / "-work" / f"{SESSION}.jsonl")
+        self.assertTrue(done["quote_found"])
+        shown = self.run_cli("capture-inbox", str(self.root), encoding="cp1252")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("uv ? not pip", shown.stdout)
+        # A hook's reader is an agent: UTF-8 whatever the terminal speaks.
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+        hook = subprocess.run(
+            [sys.executable, str(ROOT / "link.py"), "hook", "session-start", str(self.root)],
+            input=json.dumps({"session_id": SESSION, "cwd": str(self.home)}).encode(),
+            capture_output=True, env=env, cwd=self.home, check=False)
+        self.assertEqual(hook.returncode, 0, hook.stderr)
+        self.assertIn("uv \u2192 not pip \U0001f600", hook.stdout.decode("utf-8"))
 
 
 if __name__ == "__main__":

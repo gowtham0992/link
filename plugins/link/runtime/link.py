@@ -304,6 +304,7 @@ from link_core.agent_instructions import (
     refresh_instruction_file as _core_refresh_instruction_file,
 )
 from link_core.tool_events import render_reply as _core_render_reply
+from link_core.cli_runtime import printable_streams as _core_printable_streams
 from link_core.suggest import (
     render_suggest_nudge as _core_render_suggest_nudge,
     render_suggestion as _core_render_suggestion,
@@ -5750,6 +5751,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("LINK_SEMANTIC_SURFACE", "cli")
     # A bare `lnk` is most people's first keystroke — greet, don't error.
     effective_argv = sys.argv[1:] if argv is None else argv
+    _core_printable_streams()
     if not effective_argv:
         _print_text("\n".join([
             "Link — local, source-backed memory for AI agents.",

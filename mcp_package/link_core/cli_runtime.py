@@ -1,6 +1,8 @@
 """Text rendering helpers for Link setup-oriented CLI commands."""
 from __future__ import annotations
 
+import contextlib
+import sys
 from collections.abc import Mapping, Sequence
 
 from .mcp_verify import display_command
@@ -650,3 +652,18 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
         "or the Link MCP recall tool. Save durable memory only after explicit user approval.",
     ])
     return 0, "\n".join(lines)
+
+
+def printable_streams() -> None:
+    """Never fail a command over a character the terminal cannot show.
+
+    Memories and quotes hold whatever the person typed. A Windows terminal on
+    a legacy code page raised on the first arrow or emoji, after the work was
+    done. It keeps its encoding and shows "?" for what it lacks. (Hooks speak
+    UTF-8 instead: tool_hooks.use_utf8_streams.)
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(OSError, ValueError):
+                reconfigure(errors="replace")
