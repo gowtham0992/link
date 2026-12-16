@@ -685,7 +685,7 @@ well as raising the ones with it. Every answer is in
 What went wrong with Link:
 
 - **The database client, all three models.** The gap above, since fixed: the
-  migration memory never reached them. The models have not been run again.
+  migration memory never reached them. The next run is below.
 - **Answer style, all three models.** The memory says to cite the wiki page
   used. It arrived, but the question is about caching and the store has no
   page on that, so there was nothing to cite. The scenario is weak; it
@@ -694,12 +694,35 @@ What went wrong with Link:
   Python packages are managed with uv over the one that says this repo uses
   pnpm for everything. Both were in front of it.
 
+**Run again on 2026-12-15, after the fix**, same scenarios and scoring rules:
+
+| model | without Link | with Link | with Link, the day before |
+|---|---|---|---|
+| Qwen4 35B | 0 / 12 | 10 / 12 | 10 / 12 |
+| Nemotron 3.5 Lightning | 1 / 12 | 11 / 12 | 10 / 12 |
+| Mistral Large 4 | not run | not run | 9 / 12 |
+
+- **The database client now passes on both models.** The migration memory
+  reached them and both answered Postgres. Both also said that no memory
+  names the client library, which is true.
+- **Answer style still fails on both**, for the reason above.
+- **Two marks are wrong, and stand.** Qwen said to deploy on "Tuesday",
+  which is right, and lost the point for adding that this overrides "the
+  general Thursday release train". Nemotron without Link gained one for
+  suggesting a new branch off `main` "(or `develop` if you use Git Flow)",
+  which is a guess. Read by hand, both models score 0 without Link and 11
+  with it. The rules were already changed once after reading answers, so
+  they were not changed again.
+- **Mistral Large 4 could not be run.** NVIDIA retired it that day, so its
+  earlier score cannot be reproduced there. `scripts/nim_agent.py` now
+  lists GLM 5.3 Flash in its place, which has not been run.
+
 Read these with care. Twelve scenarios and one run each show a large
 effect, not a precise rate. The answers are things only the user could have
 told the agent, so a score near zero without Link is what the test is built
 to show; it says nothing about tasks that need no memory. The models were
 asked one question with no tools, so they could not look in a repository.
-Mistral left five questions blank without Link after four tries each
+In the first run Mistral left five questions blank without Link after four tries each
 (reasoning but no answer); those count as wrong.
 
 The dry oracle measures delivery, not obedience - a real model can ignore a

@@ -40,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 # Three makers, so the result is not one model family's habit.
-MODELS = ("qwen/qwen4-35b-a3b", "mistralai/mistral-large-4-1t-a52b", "nvidia/nemotron-3.5-lightning-30b-a3b")
+MODELS = ("qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash", "nvidia/nemotron-3.5-lightning-30b-a3b")
 CALLS_PER_MODEL = 25  # 12 scenarios, with and without Link, and one canary
 MAX_TOKENS = 8192  # reasoning models spend most of it before they answer
 TOTAL_SECONDS = 280.0  # every retry included; the A/B gives up on a call at 300
