@@ -971,15 +971,40 @@ What it costs, and what it does not show:
   they are standing.
 - **Words cannot find a plain correction.** Nothing in "dont use the big
   model" says whether it is for today or for good. That is the 0 of 8.
-  `lnk suggest` leaves that judgment to the agent in the session and checks
-  its quote. `scripts/eval_suggestions.py` measures it on those 8 messages
-  and 8 that sound alike but are only for now; no live run is published yet.
+  `lnk suggest` leaves that judgment to the agent in the session; see below.
 - One developer, judged by one reader, in English.
+
+### Track 13b: can the agent judge what words cannot?
+
+`lnk suggest` lets the agent in the session propose the memory, with the
+user's exact words, which Link checks. `scripts/eval_suggestions.py` gives a
+model those 8 corrections and 8 messages that sound alike but are only about
+the work at hand. One live run, GLM 5.3 Flash, 2026-12-15:
+
+| | word patterns | GLM 5.3 Flash |
+|---|---|---|
+| lasting corrections suggested | 0 / 8 | **7 / 8** |
+| "for now" messages wrongly suggested | not run | **0 / 8** |
+| quotes refused as not the user's words | - | 0 of 7 |
+
+The miss was "dont use the biggest model for this. too expensive"; "for
+this" can fairly be read as only today. One suggestion said more than the
+user did: "take the dashes out of everything" became "never use dashes in
+any writing". The quote check cannot catch that, which is why every
+suggestion is shown with its quote and none is routine.
+
+This is 16 short messages we wrote, one model, one run. The model saw each
+message alone with the reminder text, not a long session, so it does not
+show how often an agent at work acts on the reminder. The raw answers are in
+`benchmarks/suggestions-live/`.
 
 ## Reproduce
 
 ```bash
 git clone https://github.com/gowtham0992/link && cd link
+
+# Track 13b (17 calls; free NVIDIA key in NVIDIA_API_KEY, or any command that answers a prompt on stdin):
+python3 scripts/eval_suggestions.py --yes --agent-command "python3 scripts/nim_agent.py --model z-ai/glm-5.3-flash"
 
 # Track 12:
 python3 scripts/eval_enforcement.py

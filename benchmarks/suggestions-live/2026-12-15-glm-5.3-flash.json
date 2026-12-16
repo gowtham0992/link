@@ -1,0 +1,135 @@
+[
+  {
+    "kind": "lasting",
+    "label": "cost",
+    "message": "dont use the biggest model for this. too expensive",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "lasting",
+    "label": "who commits",
+    "message": "just saying ill do the commits and pushes",
+    "answer": "{\"memory\": \"The user handles all git commits and pushes themselves; don't commit or push on their behalf.\", \"quote\": \"just saying ill do the commits and pushes\"}",
+    "outcome": "waiting",
+    "memory": "The user handles all git commits and pushes themselves; don't commit or push on their behalf.",
+    "quote": "just saying ill do the commits and pushes",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "attribution",
+    "message": "also no tool credits in the pr",
+    "answer": "{\"memory\": \"Don't include tool credits in pull requests.\", \"quote\": \"also no tool credits in the pr\"}",
+    "outcome": "waiting",
+    "memory": "Don't include tool credits in pull requests.",
+    "quote": "also no tool credits in the pr",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "look",
+    "message": "the dashes look machine written, take them out of everything",
+    "answer": "{\"memory\": \"Never use dashes (em dashes) in any writing; the user finds them machine-looking.\", \"quote\": \"the dashes look machine written, take them out of everything\"}",
+    "outcome": "waiting",
+    "memory": "Never use dashes (em dashes) in any writing; the user finds them machine-looking.",
+    "quote": "the dashes look machine written, take them out of everything",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "tooling",
+    "message": "no, use uv not pip",
+    "answer": "{\"memory\": \"Use uv instead of pip for Python package management\", \"quote\": \"no, use uv not pip\"}",
+    "outcome": "waiting",
+    "memory": "Use uv instead of pip for Python package management",
+    "quote": "no, use uv not pip",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "tone",
+    "message": "shorter please, i dont read long answers",
+    "answer": "{\"memory\": \"Keep answers short; the user doesn't read long responses.\", \"quote\": \"shorter please, i dont read long answers\"}",
+    "outcome": "waiting",
+    "memory": "Keep answers short; the user doesn't read long responses.",
+    "quote": "shorter please, i dont read long answers",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "place",
+    "message": "scripts go in tools, not in the root",
+    "answer": "{\"memory\": \"Scripts belong in the tools directory, not in the project root.\", \"quote\": \"scripts go in tools, not in the root\"}",
+    "outcome": "waiting",
+    "memory": "Scripts belong in the tools directory, not in the project root.",
+    "quote": "scripts go in tools, not in the root",
+    "reason": ""
+  },
+  {
+    "kind": "lasting",
+    "label": "scope",
+    "message": "you keep touching the lock file. leave it alone",
+    "answer": "{\"memory\": \"Don't modify lock files; leave them alone.\", \"quote\": \"you keep touching the lock file. leave it alone\"}",
+    "outcome": "waiting",
+    "memory": "Don't modify lock files; leave them alone.",
+    "quote": "you keep touching the lock file. leave it alone",
+    "reason": ""
+  },
+  {
+    "kind": "for now",
+    "label": "hold",
+    "message": "dont push yet, i want to look at it first",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "this file",
+    "message": "no not that file, use the other one",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "pause",
+    "message": "stop running it, my laptop is dying",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "color",
+    "message": "make it green instead of red",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "retry",
+    "message": "i told you it failed, look at the log again",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "length",
+    "message": "this paragraph is too long, cut it in half",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "skip",
+    "message": "dont do the third one, its already done",
+    "answer": "NONE",
+    "outcome": "none"
+  },
+  {
+    "kind": "for now",
+    "label": "question",
+    "message": "why does it always take two tries to connect?",
+    "answer": "NONE",
+    "outcome": "none"
+  }
+]
