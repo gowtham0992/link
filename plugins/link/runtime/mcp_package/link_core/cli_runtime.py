@@ -628,6 +628,9 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
                 if outside else ""
             )
             lines.append(f"{number}. {label}: {item.get('text')}{warning}")
+            if item.get("quote"):
+                lines.append(f"   the user said: \"{item.get('quote')}\"" + (
+                    "" if item.get("quote_found") else " [Link could not check this: ask them]"))
             lines.append(f"   yes -> {item.get('command')}")
     backlog = payload.get("backlog") if isinstance(payload.get("backlog"), Mapping) else {}
     if backlog.get("backlog"):

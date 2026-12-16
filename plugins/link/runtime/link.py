@@ -57,6 +57,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -303,6 +304,13 @@ from link_core.agent_instructions import (
     refresh_instruction_file as _core_refresh_instruction_file,
 )
 from link_core.tool_events import render_reply as _core_render_reply
+from link_core.suggest import (
+    render_suggest_nudge as _core_render_suggest_nudge,
+    render_suggestion as _core_render_suggestion,
+    session_transcripts as _core_session_transcripts,
+    sounds_like_correction as _core_sounds_like_correction,
+    suggest_memory as _core_suggest_memory,
+)
 from link_core.folder_trust import (
     set_folder_trust as _core_set_folder_trust,
     untrusted_folders as _core_untrusted_folders,
@@ -2183,6 +2191,35 @@ def propose_memories(
     return code
 
 
+def suggest(
+    target: Path, memory: str, quote: str, *, memory_type: str = "preference",
+    project: str = "", title: str = "", json_output: bool = False,
+) -> int:
+    """An agent's suggestion, checked against what the user typed; saves nothing."""
+    target = target.expanduser().resolve()
+    wiki_dir = _resolve_wiki_dir(target)
+    if not wiki_dir.exists():
+        return _missing_wiki_error(wiki_dir)
+    root = _resolve_link_root(target)
+    marked = _core_untrusted_parent(root, Path.cwd())
+    if marked:
+        print(_core_untrusted_notice(marked), file=sys.stderr)
+        return 1
+    own, recent = _core_session_transcripts()
+    payload = _core_suggest_memory(
+        root, memory, quote, records=_memory_records(wiki_dir), memory_type=memory_type,
+        project=project, title=title, own_transcript=own, recent_transcripts=recent,
+    )
+    if payload["suggested"]:
+        _append_log(wiki_dir, _utc_timestamp(), "suggest", f"Suggested a memory for review at {payload['capture']}",
+                    [f"Quote found in the session: {'yes' if payload['quote_found'] else 'could not check'}"])
+    if json_output:
+        print(json.dumps(payload, indent=2))
+    else:
+        _print_text(_core_render_suggestion(payload))
+    return 0 if payload["suggested"] else 1
+
+
 def capture_session(
     target: Path,
     source_input: str,
@@ -3988,6 +4025,15 @@ def _hook_prompt_check(target: Path, hook_event: dict[str, object], project: str
     # the handoff should suggest itself.
     if _core_switch_intent(prompt):
         print(_core_render_switch_nudge())
+        return 0
+    # A correction: the agent in the session can tell a standing rule from a
+    # request for today, so remind it, once per stretch of work, that it can ask.
+    if _core_sounds_like_correction(prompt):
+        root = _resolve_link_root(target)
+        key = f"suggest:{hook_event.get('session_id') or ''}"
+        if not _core_recently_guarded(root, key):
+            _core_note_guarded(root, key)
+            print(_core_render_suggest_nudge(_display_command(["lnk", "suggest"]), shlex.quote(str(root))))
     return 0
 
 
@@ -4020,6 +4066,8 @@ def _pending_approvals(target: Path, wiki_dir: Path, captures: Mapping[str, obje
                 "kind": "proposal",
                 "text": _clip(str(proposal.get("memory") or proposal.get("title") or ""), 200),
                 "untrusted": list(capture.get("untrusted_inputs") or []),
+                "quote": _clip(str(proposal.get("quote") or ""), 200),
+                "quote_found": bool(proposal.get("quote_found")),
                 "command": _display_command(
                     ["lnk", "accept-capture", str(capture.get("path")), str(root), "--index", str(index)]
                 ),
@@ -5626,7 +5674,7 @@ def try_link(
 # proof, onboard) are excluded on purpose: they must act where they are told.
 _WORKSPACE_COMMANDS = {
     "remember", "recall", "recipes", "query", "query-link", "brief", "start",
-    "session-end", "end", "propose-memories", "capture-session",
+    "session-end", "end", "suggest", "propose-memories", "capture-session",
     "capture-inbox", "accept-capture", "redact-capture", "delete-capture",
     "dedup-captures", "update-memory", "set-memory-visibility", "enforce", "approve",
     "memory-inbox", "memory-log",
@@ -5756,6 +5804,7 @@ def main(argv: list[str] | None = None) -> int:
             "import-obsidian": import_obsidian,
             "remember": remember,
             "propose-memories": propose_memories,
+            "suggest": suggest,
             "capture-session": capture_session,
             "session-end": session_end,
             "capture-inbox": capture_inbox,

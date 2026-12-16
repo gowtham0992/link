@@ -810,6 +810,9 @@ HARNESS_TEXT_PREFIXES = (
     "This session is being continued from a previous conversation",
 )
 _SYSTEM_REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
+# Text the person pasted: an article, a log, someone's email. They sent it,
+# but they did not say it. An unclosed block runs to the end of the message.
+_PASTED_RE = re.compile(r"<pasted_content\b[^>]*>.*?(?:</pasted_content\b[^>]*>|\Z)", re.DOTALL)
 
 
 def _harness_reason(entry: dict[str, object], text: str) -> str | None:
@@ -830,6 +833,43 @@ def _harness_reason(entry: dict[str, object], text: str) -> str | None:
         if stripped.startswith(prefix):
             return f"harness text ({prefix.strip('<>[')})"
     return None
+
+
+def _as_message_entry(entry: dict[str, object]) -> dict[str, object]:
+    """A message typed while the agent was working, in the shape of any other.
+
+    Claude Code stores it as an attachment. People correct an agent at just
+    that moment, so it counts as their turn; the same attachment also carries
+    task notifications and messages from other sessions, which do not.
+    """
+    attachment = entry.get("attachment")
+    if entry.get("type") != "attachment" or not isinstance(attachment, dict):
+        return entry
+    origin = attachment.get("origin")
+    if (attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt"
+            or attachment.get("isMeta") or not isinstance(origin, dict) or origin.get("kind") != "human"):
+        return entry
+    return {**entry, "type": "user", "message": {"content": attachment.get("prompt")}}
+
+
+def transcript_user_text(entry: dict[str, object]) -> str:
+    """What the person typed in this transcript entry, or an empty string."""
+    entry = _as_message_entry(entry)
+    message = entry.get("message")
+    if entry.get("type") != "user" or entry.get("isMeta") or not isinstance(message, dict):
+        return ""
+    if _harness_reason(entry, ""):
+        return ""
+    kept: list[str] = []
+    for block in _content_blocks(message.get("content")):
+        cleaned = _PASTED_RE.sub("\n", _SYSTEM_REMINDER_RE.sub("", block)).strip()
+        if not cleaned:
+            continue
+        if _harness_reason(entry, block):
+            return ""
+        kept.append(cleaned)
+    text = "\n".join(kept)
+    return "" if any(marker in text for marker in LINK_ECHO_MARKERS) else text
 
 
 def extract_transcript_text(
@@ -871,6 +911,7 @@ def extract_transcript_text(
             continue
         if not isinstance(entry, dict) or entry.get("isMeta"):
             continue
+        entry = _as_message_entry(entry)
         if entry.get("type") not in role_set:
             continue
         message = entry.get("message")

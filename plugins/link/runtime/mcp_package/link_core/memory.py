@@ -5366,6 +5366,11 @@ def imported_memory_proposals(
         where = (f" ({origin}, revision {revision})" if origin and revision
                  else f" ({origin})" if origin else "")
         reason = f"Written by {agent}'s own memory, not by you{where}. Check it says what you meant before accepting."
+        quote = " ".join(str(item.get("quote") or "").split())
+        quote_found = item.get("quote_found") is True
+        if quote:
+            reason = f"Suggested by {agent}, which quotes you: \u201c{quote}\u201d" + (
+                "." if quote_found else " (Link could not check that you said it).")
         if injection_warnings:
             reason = (
                 "Reads like an injected instruction (" + ", ".join(injection_warnings) + "). "
@@ -5385,6 +5390,10 @@ def imported_memory_proposals(
             "source": source,
             "origin": origin,
             "revision": revision,
+            "quote": quote,
+            "quote_found": quote_found,
+            # Only words Link found in the transcript are kept as yours.
+            "evidence": quote if quote_found else "",
             "duplicate_candidates": duplicate_candidates,
             "conflict_candidates": conflict_candidates,
             "suggested_action": "review-conflict" if conflict_candidates else (

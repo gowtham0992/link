@@ -8,6 +8,18 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Added
 
+- **`lnk suggest`: your agent proposes a memory, and has to quote you.**
+  "dont use the big model, too expensive" holds no word that says whether
+  it is for today or for good, so patterns cannot catch it. The agent in
+  the session can judge that. It suggests the rule with your exact words,
+  and Link looks for them in the messages you typed in that session; words
+  you did not type are refused, and so are words from text you pasted, tool
+  output, subagents or other sessions. Where Link cannot see the session
+  (agents other than Claude Code), the suggestion says so. Every suggestion
+  is shown with the quote, is never routine, and waits for your approval;
+  at most ten wait at once. In Claude Code the per-prompt hook reminds the
+  agent when a message sounds like a correction, with a cooldown. MCP:
+  `admin` action `suggest`.
 - **Link is a Claude Code plugin.** `claude plugin marketplace add
   gowtham0992/link`, then `claude plugin install link@link-memory`. It
   carries Link's whole runtime, so there is no package to install, and it
@@ -78,6 +90,9 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **Messages typed while the agent is working count as yours.** Claude Code
+  stores them differently, so session capture never read them, and people
+  correct an agent at just that moment.
 - **Session capture stopped proposing junk.** On one developer's real
   sessions most of what it proposed was never memory: requests for right
   now ("I need a review of the parser"), sentences out of long pasted

@@ -52,6 +52,7 @@ EXPECTED_CLI_COMMANDS = {
     "proof",
     "prompts",
     "propose-memories",
+    "suggest",
     "query",
     "query-link",
     "rebuild-index",

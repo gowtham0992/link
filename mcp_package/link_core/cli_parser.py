@@ -27,7 +27,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Review & governance", (
         "memory-inbox", "review-memory", "explain-memory", "consolidate", "digest",
         "capture-inbox", "accept-capture", "delete-capture", "dedup-captures",
-        "redact-capture", "capture-session", "propose-memories", "update-memory",
+        "redact-capture", "capture-session", "suggest", "propose-memories", "update-memory",
         "archive-memory", "restore-memory", "forget-memory",
         "set-memory-visibility", "enforce", "approve", "memory-log", "memory-audit",
     )),
@@ -337,6 +337,15 @@ def build_cli_parser(
     propose_cmd.add_argument("--limit", type=int, default=10)
     propose_cmd.add_argument("--project", default=None, help="project key for duplicate/conflict checks")
     propose_cmd.add_argument("--json", action="store_true", help="print machine-readable proposals")
+
+    suggest_cmd = sub.add_parser("suggest", help="suggest a memory for the user's review, quoting what they said; Link checks the quote")
+    suggest_cmd.add_argument("memory", help="the claim, in plain words the user would recognise")
+    suggest_cmd.add_argument("target", nargs="?", default=".")
+    suggest_cmd.add_argument("--quote", required=True, help="the user's exact words, as typed in this session")
+    suggest_cmd.add_argument("--type", dest="memory_type", default="preference", help="preference, decision, fact, procedure, project or note")
+    suggest_cmd.add_argument("--project", default="", help="the project it holds for; leave out when it holds everywhere")
+    suggest_cmd.add_argument("--title", default="", help="short title for the memory")
+    suggest_cmd.add_argument("--json", action="store_true", help="print machine-readable details")
 
     capture_cmd = sub.add_parser("capture-session", help="save session notes to raw/ and propose memories")
     capture_cmd.add_argument("source_input", help="text or path to a chat/session note")
@@ -948,6 +957,11 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
             clear=args.clear,
             suggest=args.suggest,
             json_output=args.json,
+        )
+    if command == "suggest":
+        return handlers["suggest"](
+            Path(args.target), args.memory, args.quote, memory_type=args.memory_type,
+            project=args.project, title=args.title, json_output=args.json,
         )
     if command == "propose-memories":
         return handlers["propose-memories"](

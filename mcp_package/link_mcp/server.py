@@ -1977,6 +1977,19 @@ def admin(action: str, arguments: str = "{}") -> str:
                 limit=_int_arg(payload, "limit", 10),
                 project=_str_arg(payload, "project"),
             )
+        if clean_action == "suggest":
+            from link_core.suggest import session_transcripts, suggest_memory
+            own, recent = session_transcripts()
+            suggestion = suggest_memory(
+                WIKI_DIR.parent, _str_arg(payload, "memory"), _str_arg(payload, "quote"),
+                records=_memory_records(), memory_type=_str_arg(payload, "memory_type", "preference"),
+                project=_str_arg(payload, "project"), title=_str_arg(payload, "title"),
+                # This server can outlive a session, so a missing quote is marked, not refused.
+                own_transcript=own, recent_transcripts=recent, strict=False,
+            )
+            _clear_cache()
+            return json.dumps({"surface": "slim", "tool": "admin", "action": clean_action,
+                               "ok": bool(suggestion["suggested"]), **suggestion}, ensure_ascii=False)
         if clean_action in {"capture_session", "session_end"}:
             return capture_session(
                 _str_arg(payload, "text"),
@@ -2048,7 +2061,7 @@ def admin(action: str, arguments: str = "{}") -> str:
         "supported_actions": [
             "backup", "migrate", "validate", "operations", "prompts",
             "search", "context", "pages", "backlinks", "graph_summary", "graph",
-            "rebuild_index", "rebuild_backlinks", "seed_project", "propose_memories",
+            "rebuild_index", "rebuild_backlinks", "seed_project", "propose_memories", "suggest",
             "capture_session", "session_end", "capture_inbox", "accept_capture", "redact_capture",
             "delete_capture", "dedup_captures", "update_memory", "set_visibility", "set_enforce", "compile",
         ],

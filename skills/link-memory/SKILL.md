@@ -17,6 +17,11 @@ If Link session hooks are installed for this agent, the memory brief is injected
    ```bash
    lnk recall "<topic>" [link-root]
    ```
+   When the user corrects you or states a rule that should outlive the task, suggest it as it happens:
+   ```bash
+   lnk suggest "<the rule, in plain words>" [link-root] --quote "<their exact words>"
+   ```
+   Link looks for the quote in the session and refuses words the user did not type. It waits for their approval.
 3. End a session with proposal-only memory candidates:
    ```bash
    lnk session-end <session-notes-or-transcript> [link-root] --limit 3

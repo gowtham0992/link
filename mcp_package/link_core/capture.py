@@ -625,6 +625,12 @@ def proposal_attention(
         if untrusted:
             reasons.append({"kind": "read",
                             "detail": f"the session read {untrusted} content and this may be from it"})
+    quote = str(proposal.get("quote") or "")
+    if quote and not proposal.get("quote_found"):
+        reasons.append({"kind": "unchecked", "detail": "your agent says you said this; Link could not check it"})
+    elif quote:
+        # Even word for word: a true fragment can say what the whole did not.
+        reasons.append({"kind": "worded", "detail": "suggested by your agent: check it says what you meant"})
     if not reasons:
         if str(proposal.get("memory_type") or "") == "procedure":
             reasons.append({"kind": "unsure", "detail": "steps found in the session: check they are a recipe you reuse"})
@@ -1127,6 +1133,8 @@ def capture_records(
                 "injection_warnings": injected_instruction_warnings(
                     f"{proposal.get('title') or ''}\n{proposal.get('memory') or ''}"),
                 "attention": attention,
+                **({"quote": redact_secret_values(str(proposal["quote"]))[0][:400],
+                    "quote_found": bool(proposal.get("quote_found"))} if proposal.get("quote") else {}),
             })
         # One accepted by --index is no longer held back from anything.
         held_imports = [item for item in held_imports if item["title"] not in saved_titles]
@@ -1252,6 +1260,9 @@ def render_capture_inbox_text(payload: dict[str, object]) -> str:
             details = [str(item.get("detail")) for item in attention_list if isinstance(item, dict)]
             mark = "saved" if preview.get("saved") else ("look first: " + "; ".join(details) if details else "")
             lines.append(f"     {preview.get('index')}. {preview.get('memory')}" + (f"  [{mark}]" if mark else ""))
+            if preview.get("quote") and not preview.get("saved"):
+                lines.append(f"        You said: \u201c{preview.get('quote')}\u201d" if preview.get("quote_found")
+                             else f"        Your agent quotes you, unchecked: \u201c{preview.get('quote')}\u201d")
         if isinstance(total, int) and total > len(previews):
             lines.append(f"     … and {total - len(previews)} more (--proposals {min(total, 50)} lists them)")
         held_obj = capture.get("held_imports")

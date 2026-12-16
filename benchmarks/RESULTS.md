@@ -971,6 +971,9 @@ What it costs, and what it does not show:
   they are standing.
 - **Words cannot find a plain correction.** Nothing in "dont use the big
   model" says whether it is for today or for good. That is the 0 of 8.
+  `lnk suggest` leaves that judgment to the agent in the session and checks
+  its quote. `scripts/eval_suggestions.py` measures it on those 8 messages
+  and 8 that sound alike but are only for now; no live run is published yet.
 - One developer, judged by one reader, in English.
 
 ## Reproduce
