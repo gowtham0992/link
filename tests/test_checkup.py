@@ -21,7 +21,10 @@ TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 
 
 def git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+    # No background clean-up after a commit: it can still be writing in .git
+    # when a test checks that nothing was written.
+    subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0",
+                    "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
                    cwd=str(repo), check=True, capture_output=True)
 
 
