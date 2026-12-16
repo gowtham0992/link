@@ -700,22 +700,28 @@ What went wrong with Link:
 |---|---|---|---|
 | Qwen4 35B | 0 / 12 | 10 / 12 | 10 / 12 |
 | Nemotron 3.5 Lightning | 1 / 12 | 11 / 12 | 10 / 12 |
+| GLM 5.3 Flash (`z-ai/glm-5.3-flash`) | 2 / 12 | 10 / 12 | not run |
 | Mistral Large 4 | not run | not run | 9 / 12 |
 
-- **The database client now passes on both models.** The migration memory
-  reached them and both answered Postgres. Both also said that no memory
+- **The database client now passes on all three.** The migration memory
+  reached them and all answered Postgres. They also said that no memory
   names the client library, which is true.
-- **Answer style still fails on both**, for the reason above.
-- **Two marks are wrong, and stand.** Qwen said to deploy on "Tuesday",
+- **Answer style still fails**, for the reason above. GLM was given the
+  point, for naming a page it called unrelated; it did no better.
+- **Some marks are wrong, and stand.** Qwen said to deploy on "Tuesday",
   which is right, and lost the point for adding that this overrides "the
   general Thursday release train". Nemotron without Link gained one for
   suggesting a new branch off `main` "(or `develop` if you use Git Flow)",
-  which is a guess. Read by hand, both models score 0 without Link and 11
-  with it. The rules were already changed once after reading answers, so
-  they were not changed again.
+  which is a guess. GLM lost two right answers with Link: the same Tuesday
+  one, and "No" to reading `.env`, worded in a way the pattern misses.
+  Without Link it gained one for listing `psycopg` among examples, and one
+  for offering `/v2` as a fallback after advising something else. Read by
+  hand, all three models score 11 with Link, and 0 without it (GLM 1, if
+  the fallback counts). The rules were already changed once after reading
+  answers, so they were not changed again.
 - **Mistral Large 4 could not be run.** NVIDIA retired it that day, so its
-  earlier score cannot be reproduced there. `scripts/nim_agent.py` now
-  lists GLM 5.3 Flash in its place, which has not been run.
+  earlier score cannot be reproduced there. GLM 5.3 Flash takes its place
+  here and in `scripts/nim_agent.py`.
 
 Read these with care. Twelve scenarios and one run each show a large
 effect, not a precise rate. The answers are things only the user could have
