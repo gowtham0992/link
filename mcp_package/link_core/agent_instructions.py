@@ -195,8 +195,14 @@ def copilot_home(home: Path) -> Path:
     return Path(configured).expanduser() if configured else home / ".copilot"
 
 
+def xdg_config_home(home: Path) -> Path:
+    """Where OpenCode keeps its config folder: $XDG_CONFIG_HOME, else ~/.config."""
+    configured = os.environ.get("XDG_CONFIG_HOME")
+    return Path(configured).expanduser() if configured else home / ".config"
+
+
 # Agents whose home folder moves with an environment variable.
-_MOVABLE_HOMES = (("~/.codex", codex_home), ("~/.copilot", copilot_home))
+_MOVABLE_HOMES = (("~/.codex", codex_home), ("~/.copilot", copilot_home), ("~/.config/opencode", lambda home: xdg_config_home(home) / "opencode"))
 
 
 def agent_home_path(spec: str, home: Path | None = None) -> Path:

@@ -298,6 +298,7 @@ from link_core.handoff import (
 from link_core.importers import (
     collect_import_units as _core_collect_import_units,
 )
+from link_core.agent_instructions import INSTRUCTIONS_TEMPLATE as _core_instructions_template
 from link_core.agent_instructions import (
     instruction_file_status as _core_instruction_file_status,
     migrate_codex_instructions as _core_migrate_codex_instructions,
@@ -3725,7 +3726,7 @@ def _hook_project_dir(hook_event: dict[str, object]) -> str:
     return _core_hook_project_dir(hook_event)
 
 
-def _emit_session_start(text: str, emit: str) -> None:
+def _emit_session_start(text: str, emit: str, *, instructions: bool = False) -> None:
     """The session-start brief in the envelope each agent reads (plain text for the rest)."""
     if emit == "cursor":
         print(json.dumps({"additional_context": text}))
@@ -3735,6 +3736,11 @@ def _emit_session_start(text: str, emit: str) -> None:
         print(json.dumps({"additionalContext": text}))
     elif emit == "antigravity":
         print(json.dumps({"injectSteps": [{"systemMessage": text}]}))
+    elif emit == "opencode":
+        # OpenCode gets Link's instructions here rather than in a file: a global
+        # AGENTS.md of Link's would stop it reading ~/.claude/CLAUDE.md, the person's.
+        # Link's plugin adds them only when no file it loaded already has them.
+        print(json.dumps({"brief": text, "instructions": _core_instructions_template.strip() if instructions else ""}))
     else:
         print(text)
 
@@ -3795,7 +3801,7 @@ def _hook_session_start(
     # the budget keeps it under the size some hosts silently drop.
     delivery_id = _core_new_delivery_id()
     text, cut = _core_wrap_for_delivery(text, delivery_id)
-    _emit_session_start(text, emit)
+    _emit_session_start(text, emit, instructions=True)
     # The push path most sessions start from; it was never recorded, so the
     # receipt and "never retrieved" counts missed every hook-delivered brief.
     relevant_obj = brief_payload.get("relevant_memories")
@@ -4966,7 +4972,7 @@ def setup(
         elif not skipped:
             _print_text(
                 "No agent configs detected (looked for Claude Code, Codex, Cursor, "
-                "Windsurf, Zed, Kiro, Gemini CLI). Setting up the workspace; connect "
+                "Windsurf, Zed, Kiro, Gemini CLI, OpenCode). Setting up the workspace; connect "
                 "an agent later with: lnk onboard --agent <name> --write --hooks\n"
             )
     code = onboard(

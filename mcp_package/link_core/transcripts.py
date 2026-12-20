@@ -10,9 +10,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import time
 from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Union
 
 from .agent_hooks import strip_unsaid, transcript_user_text
 
@@ -88,8 +91,57 @@ def _codex_meta(path: Path) -> dict[str, object]:
     return payload if isinstance(payload, dict) else {}
 
 
-def user_turns(path: Path) -> Iterator[str]:
-    """The person's own messages in a session file, in order."""
+@dataclass(frozen=True)
+class DatabaseSession:
+    """One OpenCode session: its messages live in a SQLite database, not a file of their own."""
+    database: Path
+    session: str
+
+
+TranscriptSource = Union[Path, DatabaseSession]  # a session file, or one OpenCode session in its database
+
+
+def _open_readonly(database: Path) -> sqlite3.Connection:
+    # Read-only, and never a lock that could hold up OpenCode while it writes.
+    return sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+
+
+def _opencode_turns(source: DatabaseSession) -> Iterator[str]:
+    query = """
+        SELECT part.data FROM part
+        JOIN message ON message.id = part.message_id
+        JOIN session ON session.id = part.session_id
+        WHERE part.session_id = ? AND session.parent_id IS NULL
+          AND json_extract(message.data, '$.role') = 'user'
+          AND json_extract(part.data, '$.type') = 'text'
+        ORDER BY part.time_created, part.id
+    """
+    try:
+        connection = _open_readonly(source.database)
+        try:
+            rows = connection.execute(query, (source.session,)).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return
+    for (raw,) in rows:
+        try:
+            part = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        # Synthetic parts are OpenCode's own (a file's contents, a plugin's note).
+        if not isinstance(part, dict) or part.get("synthetic") or part.get("ignored"):
+            continue
+        text = strip_unsaid(str(part.get("text") or ""))
+        if text:
+            yield text
+
+
+def user_turns(path: TranscriptSource) -> Iterator[str]:
+    """The person's own messages in a session, in order."""
+    if isinstance(path, DatabaseSession):
+        yield from _opencode_turns(path)
+        return
     if path.name.startswith("rollout-") and isinstance(_codex_meta(path).get("source"), dict):
         return  # a Codex subagent: its "user" is another agent
     try:
@@ -139,9 +191,36 @@ def _kiro_here(path: Path, cwd: Path) -> bool:
     return isinstance(folders, list) and str(cwd) in [str(folder) for folder in folders]
 
 
+def _opencode_database(environ: Mapping[str, str], base: Path) -> Path:
+    data = Path(environ.get("XDG_DATA_HOME") or base / ".local" / "share").expanduser()
+    return data / "opencode" / "opencode.db"
+
+
+def _opencode_sessions(database: Path, *, session: str = "", folder: Path | None = None) -> list[DatabaseSession]:
+    """The named session if it is a top-level one, or the recent top-level sessions in a folder."""
+    if not database.is_file():
+        return []
+    since = int((time.time() - RECENT_SECONDS) * 1000)
+    try:
+        connection = _open_readonly(database)
+        try:
+            if session:
+                rows = connection.execute("SELECT id FROM session WHERE id = ? AND parent_id IS NULL",
+                                          (session,)).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT id FROM session WHERE directory = ? AND parent_id IS NULL AND time_updated >= ? "
+                    "ORDER BY time_updated DESC LIMIT ?", (str(folder), since, RECENT_SESSIONS)).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return []
+    return [DatabaseSession(database, str(row[0])) for row in rows]
+
+
 def session_transcripts(
     cwd: Path | None = None, *, env: Mapping[str, str] | None = None, home: Path | None = None,
-) -> tuple[list[Path], list[Path]]:
+) -> tuple[list[TranscriptSource], list[TranscriptSource]]:
     """This session's files, and other sessions here in the last day.
 
     Claude Code and Codex name the session in the environment of what they
@@ -155,7 +234,7 @@ def session_transcripts(
     claude = Path(environ.get("CLAUDE_CONFIG_DIR") or base / ".claude").expanduser() / "projects"
     codex = Path(environ.get("CODEX_HOME") or base / ".codex").expanduser() / "sessions"
 
-    own: list[Path] = []
+    own: list[TranscriptSource] = []
     claude_id, codex_id = environ.get("CLAUDE_CODE_SESSION_ID") or "", environ.get("CODEX_THREAD_ID") or ""
     claude_folder = _claude_folder(claude, here)
     if _SESSION_ID_RE.fullmatch(claude_id):
@@ -167,6 +246,10 @@ def session_transcripts(
         found = _codex_session(codex, codex_id)
         if found:
             own.append(found)
+    # Link's OpenCode plugin names the session to the shell commands it runs.
+    opencode_db, opencode_id = _opencode_database(environ, base), environ.get("OPENCODE_SESSION_ID") or ""
+    if re.fullmatch(r"[A-Za-z0-9_-]{8,80}", opencode_id):
+        own += _opencode_sessions(opencode_db, session=opencode_id)
 
     def anywhere(_path: Path) -> bool:
         return True
@@ -180,7 +263,7 @@ def session_transcripts(
         # Antigravity's logs do not name the folder they belong to.
         (base / ".gemini" / "antigravity" / "brain", "*/.system_generated/logs/*.jsonl", anywhere),
     )
-    recent: list[tuple[float, Path]] = []
+    recent: list[tuple[float, TranscriptSource]] = []
     for folder, pattern, belongs in places:
         for path in folder.glob(pattern) if folder.is_dir() else ():
             try:
@@ -189,4 +272,8 @@ def session_transcripts(
                 continue
             if path not in own and time.time() - changed < RECENT_SECONDS and belongs(path):
                 recent.append((changed, path))
-    return own, [path for _, path in sorted(recent, reverse=True)[:RECENT_SESSIONS]]
+    now = time.time()  # OpenCode's are already the newest in this folder, newest first
+    recent += [(now - order, source) for order, source in enumerate(_opencode_sessions(opencode_db, folder=here))
+               if source not in own]
+    recent.sort(key=lambda item: item[0], reverse=True)
+    return own, [path for _, path in recent[:RECENT_SESSIONS]]

@@ -8,19 +8,32 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Added
 
+- **OpenCode.** `lnk setup` finds it and connects it. Link's MCP server goes
+  into `opencode.json` (or the `opencode.jsonc` you have) beside your other
+  servers, comments kept. OpenCode runs plugins rather than hook commands,
+  so Link writes one, `~/.config/opencode/plugins/link.js`, which runs the
+  same Link hooks as every other agent: the memory brief and Link's
+  instructions at the start of a session (the instructions only when no
+  file OpenCode loaded has them already), the reminder when a message
+  sounds like a correction, the rule checks before shell, read, edit and
+  patch calls (held, since OpenCode cannot ask: `lnk approve` lets one
+  through), and the memories tied to a file after it is read or edited. A
+  suggestion's quote is checked against the OpenCode session it came from.
+  `lnk disconnect opencode` removes both, and leaves a plugin of the same
+  name that Link did not write. Tested end to end against OpenCode 1.18.
 - **`lnk suggest`: your agent proposes a memory, and has to quote you.**
   "dont use the big model, too expensive" holds no word that says whether
   it is for today or for good, so patterns cannot catch it. The agent in
   the session can judge that. It suggests the rule with your exact words,
   and Link looks for them in the messages you typed in that session; words
   you did not type are refused, and so are words from text you pasted, tool
-  output or subagents. Claude Code and Codex name their session, so there a
+  output or subagents. Claude Code, Codex and OpenCode name their session, so there a
   quote you did not type is refused. For Cursor, Kiro and Antigravity Link
   looks in the recent sessions on your machine; what it cannot find is kept
   and marked unchecked. Every suggestion is shown with the quote, is never
   routine, and waits for your approval; at most ten wait at once. The
-  session brief tells the agent about it, and in Claude Code and Codex a
-  per-prompt hook reminds it when a message sounds like a correction, with a
+  session brief tells the agent about it, and in Claude Code, Codex and OpenCode a
+  per-prompt hook (OpenCode: Link's plugin) reminds it when a message sounds like a correction, with a
   cooldown. MCP: `admin` action `suggest`. On Codex this is one more hook:
   run `lnk setup` again and approve it when Codex asks.
 - **Link is a Claude Code plugin.** `claude plugin marketplace add

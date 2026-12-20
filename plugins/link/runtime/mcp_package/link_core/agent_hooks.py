@@ -231,6 +231,22 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         restart_hint="",  # Kiro's own hint covers both files
     ),
     AgentHookConfig(
+        name="opencode",
+        display_name="OpenCode",
+        aliases=("opencode", "open-code"),
+        # A plugin, not a hooks file: OpenCode loads every .js file in this folder.
+        default_settings="~/.config/opencode/plugins/link.js",
+        schema="plugin",
+        end_event=None,
+        start_event="At session start",
+        start_matcher=None,
+        guard_event="Each message",
+        pre_tool=(("Before each tool call", None),),
+        pre_tool_emit="opencode",
+        post_tool_event="After each tool call",
+        restart_hint="Restart OpenCode; new sessions will start with the Link memory brief.",
+    ),
+    AgentHookConfig(
         name="windsurf",
         display_name="Windsurf",
         aliases=("windsurf", "devin-desktop", "cascade"),
@@ -336,6 +352,8 @@ def remove_link_hooks(path: Path, agent: str, *, write: bool) -> dict[str, objec
                                  "found": [], "removed": False}
     if config is None or not path.exists():
         return result
+    if config.schema == "plugin":
+        return _remove_plugin(path, result, write=write)
     try:
         current = _read_json_file(path)
     except json.JSONDecodeError as exc:
@@ -392,6 +410,51 @@ def remove_link_hooks(path: Path, agent: str, *, write: bool) -> dict[str, objec
         return result
     result["removed"] = True
     return result
+
+
+def _plugin_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _remove_plugin(path: Path, result: dict[str, object], *, write: bool) -> dict[str, object]:
+    """Delete Link's OpenCode plugin file; a file of the same name that Link did not write stays."""
+    from .opencode_plugin import is_link_plugin
+
+    text = _plugin_text(path)
+    if text is None or not is_link_plugin(text):
+        if text is not None:
+            result["error"] = f"{path} was not written by Link; left as it is"
+        return result
+    result["found"] = ["plugin"]
+    if write:
+        try:
+            path.unlink()
+        except OSError as exc:
+            result["error"] = f"{exc}; delete {path} by hand"
+            return result
+        result["removed"] = True
+    return result
+
+
+def _write_plugin(path: Path, source: str) -> None:
+    from .files import atomic_write_text
+    from .opencode_plugin import is_link_plugin
+
+    current = _plugin_text(path) if path.exists() else ""
+    if current is None or (current and not is_link_plugin(current)):
+        raise ValueError(f"{path} exists and was not written by Link; move it, then connect again")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, source)
+
+
+def _plugin_source(python_cmd: str, runtime_script: Path, target: Path) -> str:
+    from .opencode_plugin import plugin_commands, plugin_source
+
+    fast = runtime_script.parent / _FAST_HOOK_SCRIPT
+    return plugin_source(plugin_commands(python_cmd, runtime_script, fast if fast.is_file() else None, target))
 
 
 def _only_links(settings: Mapping[str, object], config: AgentHookConfig) -> bool:
@@ -658,6 +721,13 @@ def hooks_write_problems(agent: str, settings_path: str | None = None) -> list[s
                 for other in (_find_hook_agent(name) for name in config.companions) if other is not None]
     problems: list[str] = []
     for each, path in targets:
+        if each.schema == "plugin":
+            from .opencode_plugin import is_link_plugin
+
+            text = _plugin_text(path) if path.exists() else ""
+            if text is None or (text and not is_link_plugin(text)):
+                problems.append(f"{path} exists and was not written by Link")
+            continue
         try:
             current = _read_json_file(path)
         except json.JSONDecodeError as exc:
@@ -692,10 +762,14 @@ def build_agent_hooks_payload(
     config = _hook_agent_by_name(agent)
     path = _settings_path(config.default_settings, settings_path)
     plan = _event_plan(config, python_cmd, runtime_script, target)
+    plugin = _plugin_source(python_cmd, runtime_script, target) if config.schema == "plugin" else ""
     write_status: dict[str, object] = {"requested": write, "ok": False, "message": "preview only"}
     if write:
         try:
-            _write_hooks(path, config, plan)
+            if plugin:
+                _write_plugin(path, plugin)
+            else:
+                _write_hooks(path, config, plan)
             write_status = {"requested": True, "ok": True, "message": f"updated {path}"}
         except Exception as exc:
             write_status = {"requested": True, "ok": False, "message": str(exc)}
@@ -752,7 +826,7 @@ def build_agent_hooks_payload(
         "target": str(target),
         "settings_path": str(path),
         "events": entry_commands,
-        "snippet": _hooks_snippet(config, plan),
+        "snippet": plugin or _hooks_snippet(config, plan),
         "write": write_status,
         "behavior": behavior,
         "restart_hint": config.restart_hint,

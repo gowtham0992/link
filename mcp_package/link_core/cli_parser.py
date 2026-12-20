@@ -518,7 +518,7 @@ def build_cli_parser(
         choices=list(HOOK_EMITS),
         default="text",
         help="the agent's answer format: text (Claude Code), cursor, codex, gemini, copilot, windsurf, kiro, "
-             "antigravity or devin",
+             "antigravity, devin or opencode",
     )
 
     semantic_cmd = sub.add_parser("semantic", help="show or set up optional local semantic recall")

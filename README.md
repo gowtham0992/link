@@ -77,6 +77,7 @@ What each agent gets depends on what it lets Link plug into:
 | Windsurf | MCP, global rules file, compiled rules | none (no such event) | shell, file reads and writes (held) | no |
 | Devin CLI | Claude Code's hooks, which it runs | start, end | shell and files (held) | no |
 | Kiro | start hook, MCP, global steering file | start | shell, file reads and writes (held) | no |
+| OpenCode | Link's plugin, MCP | start, every prompt | shell, file reads, edits and patches (held) | yes |
 | Zed | MCP, global `AGENTS.md` | none (no hooks) | shell and file writes, by Zed's own permission rules; not reads | no |
 
 "Asks you": the agent shows you the call and waits. "Held": the agent can
@@ -276,7 +277,7 @@ lnk import claude-code   # or: claude-mem, kiro, cursor, codex, file --file chat
 ```
 
 `lnk setup` detects the agents installed on your machine — Claude Code,
-Codex, Cursor, Windsurf, Zed, Kiro, Gemini CLI — and wires them all at
+Codex, Cursor, Windsurf, Zed, Kiro, Gemini CLI, OpenCode — and wires them all at
 once; Link is agent-agnostic by design (one MCP server, one workspace,
 every agent reads the same memory). It is
 idempotent: after any `brew upgrade`, run it again and everything —
@@ -534,7 +535,7 @@ lnk verify-mcp ~/link
 ```
 
 For agents with hook support — Claude Code, Cursor, Codex, Gemini CLI,
-Antigravity, Copilot, Windsurf and Kiro — add `--hooks` (works with `lnk onboard`
+Antigravity, Copilot, Windsurf, Kiro and OpenCode — add `--hooks` (works with `lnk onboard`
 too) to make the memory loop automatic:
 the brief is injected at session start where the agent has a start event
 (every one listed except Windsurf), and on Claude Code, Cursor and Devin
@@ -545,7 +546,8 @@ backlog builds up the brief nudges the agent to offer a read-only
 file tool calls: a reviewed memory's enforced rules are checked there, and
 memories anchored to the file being read or edited are surfaced at that
 moment. The same rule checks run on Cursor, Codex, Gemini CLI, Antigravity,
-Copilot, Windsurf and Kiro, each through its own hook. `lnk receipt` shows what
+Copilot, Windsurf, Kiro and OpenCode, each through its own hook (OpenCode's
+is a plugin, which also shows the file reminders). `lnk receipt` shows what
 actually arrived in each session and every rule check. Durable memory still
 requires your approval. Hook support beyond Claude Code follows each
 vendor's documented schema and is new - report issues.
@@ -558,6 +560,7 @@ lnk connect antigravity ~/link --hooks --write  # Antigravity and Gemini CLI (bo
 lnk connect copilot ~/link --hooks --write      # Copilot CLI and VS Code's Copilot (~/.copilot/hooks)
 lnk connect windsurf ~/link --hooks --write     # rule checks only: Windsurf has no session-start event
 lnk connect kiro ~/link --hooks --write         # start brief + rule checks (V3 hooks and the `link` agent profile)
+lnk connect opencode ~/link --hooks --write     # Link's plugin in ~/.config/opencode/plugins: brief, reminders, rule checks
 lnk approve ~/link                              # calls an agent that cannot ask is holding for your OK
 lnk consolidate ~/link                          # read-only backlog plan, apply only with approval
 ```

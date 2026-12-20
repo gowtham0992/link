@@ -29,7 +29,7 @@ from .memory import (
     normalize_project,
     proposal_title,
 )
-from .transcripts import user_turns
+from .transcripts import TranscriptSource, user_turns
 
 MEMORY_LIMIT = 400
 QUOTE_LIMIT = 400
@@ -45,7 +45,7 @@ def normalize_quote(text: str) -> str:
     return flat.strip(" \"'`.!,;:")
 
 
-def quote_found(quote: str, transcripts: Iterable[Path]) -> bool:
+def quote_found(quote: str, transcripts: Iterable[TranscriptSource]) -> bool:
     """Whether the person typed these words, in one message."""
     wanted = normalize_quote(quote)
     if not wanted:
@@ -67,8 +67,8 @@ def suggest_memory(
     memory_type: str = "preference",
     project: str = "",
     title: str = "",
-    own_transcripts: Iterable[Path] = (),
-    recent_transcripts: Iterable[Path] = (),
+    own_transcripts: Iterable[TranscriptSource] = (),
+    recent_transcripts: Iterable[TranscriptSource] = (),
     strict: bool = True,
 ) -> dict[str, object]:
     """Put one quoted suggestion in the inbox, or say why not.

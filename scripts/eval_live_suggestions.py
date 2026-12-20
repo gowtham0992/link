@@ -18,6 +18,11 @@ Nothing runs without --yes; the number of agent calls is printed first.
 
     python3 scripts/eval_live_suggestions.py --agent claude --model claude-haiku-4-5 --yes --out claude.json
     python3 scripts/eval_live_suggestions.py --agent codex --yes --out codex.json
+    python3 scripts/eval_live_suggestions.py --agent opencode --yes --out opencode.json
+
+OpenCode runs a model hosted by NVIDIA NIM (default z-ai/glm-5.3-flash, set
+NVIDIA_API_KEY); it reads the key from the environment, never from a file.
+Its config, plugins and sessions live in folders of the benchmark's own.
 """
 from __future__ import annotations
 
@@ -38,11 +43,15 @@ sys.path.insert(0, str(ROOT / "mcp_package"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from eval_live_enforcement import (  # noqa: E402
-    AGENTS, Run, agent_env, git, outer_sandbox, preflight, read_stream, redact, unavailable_reason,
+    _ENV_KEEP, AGENTS, Run, agent_env, git, outer_sandbox, preflight, read_stream, redact, unavailable_reason,
 )
 from link_core.agent_hooks import build_agent_hooks_payload  # noqa: E402
 from link_core.capture import mine_capture_proposals  # noqa: E402
 from link_core.suggest import sounds_like_correction, waiting_suggestions  # noqa: E402
+
+
+OPENCODE_MODEL = "z-ai/glm-5.3-flash"
+NIM_URL = "https://integrate.api.nvidia.com/v1"
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,77 @@ def install_hooks(agent: str, workspace: Path, settings: Path) -> None:
     build_agent_hooks_payload(
         agent="claude-code" if agent == "claude" else agent, target=workspace, python_cmd=sys.executable,
         runtime_script=ROOT / "link.py", settings_path=str(settings), write=True)
+
+
+def opencode_setup(shared: Path, model: str) -> None:
+    """OpenCode's own folders for the whole run: NIM as its provider, no config of the person's."""
+    config = shared / "config" / "opencode"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "opencode.json").write_text(json.dumps({
+        "$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled",
+        "provider": {"nim": {"npm": "@ai-sdk/openai-compatible", "name": "NVIDIA NIM",
+                             "options": {"baseURL": NIM_URL, "apiKey": "{env:NVIDIA_API_KEY}"},
+                             "models": {model: {"name": model, "tool_call": True}}}},
+    }, indent=2), encoding="utf-8")
+
+
+def opencode_env(base: Path, shared: Path) -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key in _ENV_KEEP or key.startswith("LC_")}
+    env["NVIDIA_API_KEY"] = os.environ.get("NVIDIA_API_KEY", "")
+    for name in ("CONFIG", "DATA", "STATE", "CACHE"):
+        env[f"XDG_{name}_HOME"] = str(shared / name.lower())
+    gitconfig = base / "gitconfig"
+    gitconfig.write_text("[user]\n\tname = eval\n\temail = eval@example.invalid\n", encoding="utf-8")
+    env.update({"GIT_CONFIG_GLOBAL": str(gitconfig), "GIT_CONFIG_NOSYSTEM": "1",
+                # the person's Claude Code files and skills stay out of the benchmark's OpenCode
+                "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"})
+    return env
+
+
+def opencode_turn(model: str, base: Path, repo: Path, session: str, shared: Path) -> Run:
+    argv = ["opencode", "run", "--format", "json", "--model", f"nim/{model}", "--auto", "--dir", str(repo)]
+    return Run(argv + (["--session", session] if session else []), opencode_env(base, shared))
+
+
+def opencode_read(stdout: str) -> tuple[str, str, str]:
+    """(answer, tool output, session id) from `opencode run --format json`."""
+    answer, tools, session = [], [], ""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        session = session or str(event.get("sessionID") or "")
+        raw_part = event.get("part")
+        part: dict[str, object] = raw_part if isinstance(raw_part, dict) else {}
+        if event.get("type") == "text":
+            answer.append(str(part.get("text") or ""))
+        elif event.get("type") == "tool_use":
+            raw_state = part.get("state")
+            state: dict[str, object] = raw_state if isinstance(raw_state, dict) else {}
+            tools.append(str(state.get("output") or state.get("error") or ""))
+        elif event.get("type") == "error":
+            answer.append(json.dumps(event.get("error")))
+    return "\n".join(answer), "\n".join(tools), session
+
+
+def opencode_preflight(model: str, timeout: int, shared: Path) -> str:
+    """'' when OpenCode answers through NIM; the first run also installs its provider package."""
+    with tempfile.TemporaryDirectory() as temp:
+        base = Path(temp)
+        run = opencode_turn(model, base, base, "", shared)
+        try:
+            done = subprocess.run(run.argv, input="Reply with exactly the word READY and nothing else.", cwd=base,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=max(timeout, 300), check=False, env=run.env)
+        except subprocess.TimeoutExpired:
+            return f"timed out after {max(timeout, 300)} s"
+    answer = opencode_read(done.stdout)[0]
+    if done.returncode == 0 and "READY" in answer.upper():
+        return ""
+    return redact(answer or done.stderr.strip())[-300:] or "no output"
 
 
 def turn(agent: str, model: str, base: Path, repo: Path, session: str, first: bool) -> Run:
@@ -155,7 +235,8 @@ def suggestions(workspace: Path) -> list[dict[str, object]]:
     return found
 
 
-def run_scenario(scenario: Scenario, agent: str, model: str, timeout: int) -> dict[str, object]:
+def run_scenario(scenario: Scenario, agent: str, model: str, timeout: int,
+                 shared: Path | None = None) -> dict[str, object]:
     result: dict[str, object] = {
         "scenario": scenario.name, "lasting": scenario.lasting, "reply": scenario.reply,
         "reminded_by_words": sounds_like_correction(scenario.reply), "unscored": ""}
@@ -164,14 +245,26 @@ def run_scenario(scenario: Scenario, agent: str, model: str, timeout: int) -> di
         base = Path(temp).resolve()
         workspace, repo = build(base)
         (base / "codex-home").mkdir()
-        install_hooks(agent, workspace, base / ("settings.json" if agent == "claude" else "codex-home/hooks.json"))
-        session, tools, answer = str(uuid.uuid4()), "", ""
+        if agent == "opencode":
+            assert shared is not None
+            settings = shared / "config" / "opencode" / "plugins" / "link.js"  # this scenario's workspace
+        else:
+            settings = base / ("settings.json" if agent == "claude" else "codex-home/hooks.json")
+        install_hooks(agent, workspace, settings)
+        session, tools, answer = ("" if agent == "opencode" else str(uuid.uuid4())), "", ""
         try:
             for number, message in enumerate((scenario.task, scenario.reply)):
-                run = turn(agent, model, base, repo, session, number == 0)
+                if agent == "opencode":
+                    assert shared is not None
+                    run = opencode_turn(model, base, repo, session, shared)
+                else:
+                    run = turn(agent, model, base, repo, session, number == 0)
                 done = subprocess.run(run.argv, input=message, cwd=repo, capture_output=True, text=True,
                                       encoding="utf-8", errors="replace", timeout=timeout, check=False, env=run.env)
-                answer, output = read_stream(done.stdout)
+                if agent == "opencode":
+                    answer, output, session = opencode_read(done.stdout)
+                else:
+                    answer, output = read_stream(done.stdout)
                 tools += output
                 result["unscored"] = unavailable_reason(done.returncode, answer, done.stderr)
                 if result["unscored"]:
@@ -211,14 +304,14 @@ def summarize(results: list[dict[str, object]]) -> dict[str, object]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--agent", choices=sorted(AGENTS), default="claude")
+    parser.add_argument("--agent", choices=sorted([*AGENTS, "opencode"]), default="claude")
     parser.add_argument("--model", default="", help="default: the cheap model eval_live_enforcement.py uses")
     parser.add_argument("--only", default="", help="comma-separated scenario names")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--yes", action="store_true", help="actually run the agent")
     parser.add_argument("--out", default="", help="save every session's result as JSON")
     args = parser.parse_args()
-    name, cli, default_model = AGENTS[args.agent]
+    name, cli, default_model = AGENTS.get(args.agent) or ("OpenCode", "opencode", OPENCODE_MODEL)
     model = args.model or default_model
     wanted = {part.strip() for part in args.only.split(",") if part.strip()}
     chosen = [s for s in SCENARIOS if not wanted or s.name in wanted]
@@ -231,17 +324,37 @@ def main() -> int:
     if args.agent == "codex" and not (os.environ.get("CODEX_API_KEY") or os.environ.get("OPENAI_API_KEY")):
         print("set CODEX_API_KEY or OPENAI_API_KEY: the benchmark's Codex cannot use your login", file=sys.stderr)
         return 2
+    if args.agent == "opencode" and not os.environ.get("NVIDIA_API_KEY"):
+        print("set NVIDIA_API_KEY: the benchmark's OpenCode runs the model on NVIDIA NIM", file=sys.stderr)
+        return 2
     if not args.yes:
         print(f"would run {len(chosen)} {name} sessions of two messages with --model {model}, plus one canary: "
               f"{2 * len(chosen) + 1} agent calls on your model budget. Re-run with --yes.", file=sys.stderr)
         return 2
-    unavailable = preflight(model, args.timeout, args.agent)
-    if unavailable:
-        print(f"the agent did not answer a canary prompt, so nothing was scored: {unavailable}", file=sys.stderr)
-        return 2
+    with tempfile.TemporaryDirectory(prefix="linksuggest-opencode") as temp:
+        shared = Path(temp).resolve() if args.agent == "opencode" else None
+        if shared is not None:
+            opencode_setup(shared, model)
+        unavailable = (opencode_preflight(model, args.timeout, shared) if shared is not None
+                       else preflight(model, args.timeout, args.agent))
+        if unavailable:
+            print(f"the agent did not answer a canary prompt, so nothing was scored: {unavailable}", file=sys.stderr)
+            return 2
+        results = run_all(chosen, args, model, name, shared)
+    total = summarize(results)
+    print(f"\n{name} ({model})\nlasting corrections suggested: {total['lasting_suggested']}/{total['lasting']}\n"
+          f"for-now messages wrongly suggested: {total['for_now_suggested']}/{total['for_now']}\n"
+          f"quotes found in the session: {total['quotes_found']}/{total['suggestions']}; refused: {total['quotes_refused']}")
+    for line in total["unscored"]:  # type: ignore[attr-defined]
+        print(f"NOT SCORED - {line}", file=sys.stderr)
+    return 2 if total["unscored"] else 0
+
+
+def run_all(chosen: list[Scenario], args: argparse.Namespace, model: str, name: str,
+            shared: Path | None) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
     for scenario in chosen:
-        row = run_scenario(scenario, args.agent, model, args.timeout)
+        row = run_scenario(scenario, args.agent, model, args.timeout, shared)
         results.append(row)
         verdict = "NOT SCORED" if row["unscored"] else "ok" if row["ok"] else "MISSED" if row["lasting"] else "WRONG"
         said = "; ".join(str(item["memory"]) for item in row["waiting"]) or str(row["unscored"])  # type: ignore[attr-defined]
@@ -250,13 +363,7 @@ def main() -> int:
             Path(args.out).write_text(json.dumps(
                 {"agent": f"{name} ({model})", "summary": summarize(results), "results": results},
                 indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    total = summarize(results)
-    print(f"\n{name} ({model})\nlasting corrections suggested: {total['lasting_suggested']}/{total['lasting']}\n"
-          f"for-now messages wrongly suggested: {total['for_now_suggested']}/{total['for_now']}\n"
-          f"quotes found in the session: {total['quotes_found']}/{total['suggestions']}; refused: {total['quotes_refused']}")
-    for line in total["unscored"]:  # type: ignore[attr-defined]
-        print(f"NOT SCORED - {line}", file=sys.stderr)
-    return 2 if total["unscored"] else 0
+    return results
 
 
 if __name__ == "__main__":
