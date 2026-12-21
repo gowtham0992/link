@@ -23,7 +23,7 @@ where they changed.
 | 13. Capture quality | is what Link proposes worth reading? | 0 of 51 junk turns proposed (49 before), 44 of 44 stated rules |
 
 Tracks 1-3, 5-13 need no LLM and no network and run in CI or from one
-command each (see Reproduce). Track 7 also has a live half, which does.
+command each (see Reproduce). Tracks 7 and 13 also have live halves, which do.
 
 ## Semantic tiers
 
@@ -998,9 +998,47 @@ message alone, always with the reminder text. In use the prompt hook decides
 when to remind by the words in a message, and it fires on 4 of these 8
 corrections; the session brief covers the rest by saying it once at the
 start. `scripts/eval_live_suggestions.py` measures the whole path: real
-Claude Code or Codex sessions doing work in a throwaway repository, with
-Link's own hooks. No run of it is published yet. The raw answers of the run
-above are in `benchmarks/suggestions-live/`.
+Claude Code, Codex or OpenCode sessions doing work in a throwaway repository, with
+Link's own hooks; Track 13c is its first published run. The raw answers of
+the run above are in `benchmarks/suggestions-live/`.
+
+### Track 13c: the whole path, live in OpenCode
+
+`scripts/eval_live_suggestions.py --agent opencode` runs a real OpenCode
+1.18 session per scenario, with Link's plugin and MCP server, doing small
+coding work in a throwaway repository. In the middle of the work the user
+says one thing: a lasting correction or a request only about the task at
+hand. The agent gets no special prompt; only the session brief and Link's
+per-message reminder (when the message's words trigger it). It is scored on
+what reaches the review queue, and Link checks each quote against OpenCode's
+own session database. GLM 5.3 Flash on NVIDIA NIM, 2026-12-20:
+
+| | GLM 5.3 Flash in OpenCode |
+|---|---|
+| lasting corrections suggested | **3 / 6** |
+| "for now" messages wrongly suggested | **1 / 6** |
+| quotes Link found in the session | **4 / 4**, none refused |
+
+- **Suggested:** "no exclamation marks in any docs", "stop putting comments
+  on obvious lines", and "ill do the commits myself, i always review first",
+  each with the user's exact words.
+- **Missed:** "scripts go in tools, not in the root", "shorter answers
+  please" and "we use unittest here, not pytest". The agent followed each
+  one in the work and suggested nothing. The per-message reminder fired on
+  the last of these and did not help.
+- **Wrong:** "dont commit that yet, i want to look at it first" became "never
+  commit until I say so". The quote is real; the reading is wider than what
+  the user said. It waits in review, like every suggestion.
+
+What this shows: the quote check works outside Claude Code. The agent's
+quotes were found in OpenCode's own session store, and none was made up.
+What it does not show: that agents reliably suggest what the user corrects.
+Half is the measure for this small, fast model, and that is the model's
+judgment, not Link's plumbing. We have not tuned the reminder's wording to
+these messages; doing so would raise the score without meaning anything.
+It is one run of 12 scenarios we wrote, one model. Two scenarios timed out
+at 300 s on slow NIM turns and were rerun with `--timeout 900`; the file in
+`benchmarks/suggestions-live/` says which.
 
 ## Reproduce
 
@@ -1009,6 +1047,9 @@ git clone https://github.com/gowtham0992/link && cd link
 
 # Track 13b (17 calls; free NVIDIA key in NVIDIA_API_KEY, or any command that answers a prompt on stdin):
 python3 scripts/eval_suggestions.py --yes --agent-command "python3 scripts/nim_agent.py --model z-ai/glm-5.3-flash"
+
+# Track 13c (a real OpenCode session per scenario; needs opencode and NVIDIA_API_KEY; NIM turns can take minutes):
+python3 scripts/eval_live_suggestions.py --agent opencode --yes --timeout 900 --out opencode-live.json
 
 # Track 12:
 python3 scripts/eval_enforcement.py
