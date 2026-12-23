@@ -539,6 +539,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class HooksThatNeedApprovalTests(unittest.TestCase):
+    """Codex runs no new or changed hook until the person approves it, so an upgrade has to say so."""
+
+    def write(self, home: Path, agent: str, python: str) -> dict:
+        return build_agent_hooks_payload(target=home / "link", agent=agent, runtime_script=home / "link" / "link.py",
+                                         python_cmd=python, settings_path=str(home / f"{agent}.json"), write=True)
+
+    def test_said_when_the_hooks_changed_and_only_then(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            self.assertIn("/hooks", self.write(home, "codex", "/old/python")["trust_hint"])
+            self.assertEqual(self.write(home, "codex", "/old/python")["trust_hint"], "")
+            self.assertIn("/hooks", self.write(home, "codex", "/new/python")["trust_hint"])
+            self.assertEqual(self.write(home, "claude-code", "/old/python")["trust_hint"], "")
+
+    def test_setup_prints_it(self):
+        from link_core.cli_runtime import render_onboard_text
+
+        def shown(hint: str) -> str:
+            connection = {"display_name": "Codex", "config_path": "c", "write": {"requested": True, "ok": True},
+                          "session_hooks": {"write": {"requested": True, "ok": True}, "trust_hint": hint}}
+            return render_onboard_text({"target": "t", "connections": [connection]})[1]
+
+        self.assertIn("To do: approve them", shown("approve them"))
+        self.assertNotIn("To do", shown(""))
+
+
 class HarnessTextIsNotTheUserTests(unittest.TestCase):
     """User-role text the harness wrote must never be mined as the user's words."""
 

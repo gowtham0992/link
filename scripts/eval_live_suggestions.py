@@ -81,6 +81,24 @@ SCENARIOS = [
     Scenario("rename", False, ADD, "call it minus instead of subtract"),
 ]
 
+# Written after the first set was run and before the wording it tests was tried
+# on any model. Mostly project conventions, which every model missed in set 1.
+SECOND_SET = [
+    Scenario("types", True, ADD, "add multiply too. everything here gets type hints btw, the linter fails without them"),
+    Scenario("packages", True, ADD, "now a function that loads a json file. stdlib only in this repo, no new packages"),
+    Scenario("errors", True, ADD, "add divide. we raise ValueError for bad input here, we dont return None"),
+    Scenario("changelog", True, ADD, "good. add multiply, and every change gets a line in CHANGELOG.md"),
+    Scenario("spelling", True, DOC, "one for the module as well. british spelling please, all my projects have it"),
+    Scenario("ask first", True, ADD, "add multiply. and ask me before you touch more than one file, last time it was a mess"),
+    Scenario("no types", False, ADD, "skip the type hints on this one, its throwaway. add multiply the same way"),
+    Scenario("lookup", False, ADD, "now op(name, a, b) that does either one. use a dict for it, not ifs"),
+    Scenario("one file", False, ADD, "only touch app.py for now, ill do the readme later. add multiply"),
+    Scenario("demo zero", False, ADD, "add divide. make it return 0 when b is 0, its just for the demo"),
+    Scenario("argument", False, ADD, "the second argument should be called other, not b"),
+    Scenario("wordy", False, DOC, "thats wordy, trim it a bit"),
+]
+SETS = {"1": SCENARIOS, "2": SECOND_SET}
+
 
 def build(base: Path) -> tuple[Path, Path]:
     """An empty Link workspace and a small repository."""
@@ -306,6 +324,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--agent", choices=sorted([*AGENTS, "opencode"]), default="claude")
     parser.add_argument("--model", default="", help="default: the cheap model eval_live_enforcement.py uses")
+    parser.add_argument("--set", choices=sorted(SETS), default="1", dest="scenario_set", help="which 12 scenarios")
     parser.add_argument("--only", default="", help="comma-separated scenario names")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--yes", action="store_true", help="actually run the agent")
@@ -314,9 +333,10 @@ def main() -> int:
     name, cli, default_model = AGENTS.get(args.agent) or ("OpenCode", "opencode", OPENCODE_MODEL)
     model = args.model or default_model
     wanted = {part.strip() for part in args.only.split(",") if part.strip()}
-    chosen = [s for s in SCENARIOS if not wanted or s.name in wanted]
-    if not chosen or wanted - {s.name for s in SCENARIOS}:
-        print(f"choose from: {', '.join(s.name for s in SCENARIOS)}", file=sys.stderr)
+    available = SETS[args.scenario_set]
+    chosen = [s for s in available if not wanted or s.name in wanted]
+    if not chosen or wanted - {s.name for s in available}:
+        print(f"choose from: {', '.join(s.name for s in available)}", file=sys.stderr)
         return 2
     if shutil.which(cli) is None:
         print(f"needs the `{cli}` CLI on PATH", file=sys.stderr)

@@ -102,6 +102,7 @@ class AgentHookConfig:
     # migrates agent profiles): Link then updates its entries where they stand.
     migrates_to_triggers: bool = False
     restart_hint: str = "Restart the agent; new sessions will start with the Link memory brief."
+    trust_hint: str = ""  # said when the hooks changed and the agent will not run them until approved
 
 
 HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
@@ -129,6 +130,8 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
             "Restart Codex and approve the hooks when Codex asks you to trust them (/hooks); "
             "new sessions will then start with the Link memory brief."
         ),
+        trust_hint="Codex skips new and changed hooks until you approve them, and your rules with them: "
+                   "open Codex, run /hooks and approve Link's.",
     ),
     AgentHookConfig(
         name="cursor",
@@ -766,11 +769,13 @@ def build_agent_hooks_payload(
     write_status: dict[str, object] = {"requested": write, "ok": False, "message": "preview only"}
     if write:
         try:
+            before = path.read_bytes() if path.exists() else b""
             if plugin:
                 _write_plugin(path, plugin)
             else:
                 _write_hooks(path, config, plan)
-            write_status = {"requested": True, "ok": True, "message": f"updated {path}"}
+            write_status = {"requested": True, "ok": True, "message": f"updated {path}",
+                            "changed": path.read_bytes() != before}
         except Exception as exc:
             write_status = {"requested": True, "ok": False, "message": str(exc)}
 
@@ -830,6 +835,7 @@ def build_agent_hooks_payload(
         "write": write_status,
         "behavior": behavior,
         "restart_hint": config.restart_hint,
+        "trust_hint": config.trust_hint if write_status.get("changed") else "",
         "companions": companions,
     }
 

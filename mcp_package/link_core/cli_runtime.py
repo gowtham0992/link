@@ -434,12 +434,15 @@ def render_onboard_text(payload: Mapping[str, object]) -> tuple[int, str]:
                     lines.append(f"  Make memory automatic (recommended): {connection.get('hooks_command')}")
                 if restart_hint:
                     lines.append(f"  After writing: {restart_hint}")
-            elif state == "updated":
+            elif state.startswith("updated"):  # "updated · hooks updated" once hooks are in
                 runtime = connection.get("mcp_runtime") if isinstance(connection.get("mcp_runtime"), Mapping) else {}
                 if runtime.get("provisioned"):
                     lines.append("  MCP runtime: provisioned ~/.link-mcp-venv so the agent can start Link's MCP server.")
                 if restart_hint:
-                    lines.append(f"  Restart: {restart_hint}")
+                    lines.append(f"  {restart_hint}")
+                session_hooks = connection.get("session_hooks")
+                if isinstance(session_hooks, Mapping) and session_hooks.get("trust_hint"):
+                    lines.append(f"  To do: {session_hooks['trust_hint']}")
             elif state == "failed":
                 write_status = connection.get("write") if isinstance(connection.get("write"), Mapping) else {}
                 lines.append(f"  Error: {write_status.get('message') or 'could not write config'}")

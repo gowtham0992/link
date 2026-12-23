@@ -109,6 +109,14 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **`lnk setup` says when Codex needs your approval again.** Codex skips new
+  and changed hooks until you approve them (`/hooks`), and an upgrade can
+  change all of Link's. Setup printed only "hooks updated", so your rules
+  could be off in Codex without a word. It now tells you, only when the
+  hooks changed.
+- **`lnk health` after an upgrade points to `lnk setup`.** It named
+  `lnk init`, which refreshes the hooks' code but not the MCP server or the
+  agents.
 - **An emoji or arrow in a memory no longer fails a command on Windows.** A
   terminal on a legacy code page stopped `lnk` with "charmap codec can't
   encode". It now prints `?` for what it cannot show.

@@ -63,7 +63,7 @@ def link_status(
                     f"The workspace runtime is {stale_runtime} but installed Link is {version}; "
                     "session hooks run the workspace copy."
                 ),
-                "detail": f"Refresh it with: lnk init {wiki_dir.parent}",
+                "detail": f"Finish the upgrade (hooks, MCP server, agents) with: lnk setup {wiki_dir.parent}",
             })
     search_backend = "unavailable"
     persistent_cache: dict[str, object] = {
