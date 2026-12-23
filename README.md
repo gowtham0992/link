@@ -82,7 +82,8 @@ What each agent gets depends on what it lets Link plug into:
 
 "Asks you": the agent shows you the call and waits. "Held": the agent can
 only allow or block, so Link blocks the call and the agent asks you in chat;
-`lnk approve <id>` lets that exact call through once. For agents with no
+`lnk approve <id>` lets that exact call through once. Approving, changing or
+deleting a memory is checked the same way, with no rule saved. For agents with no
 session-start hook, `lnk compile --global` writes your reviewed personal
 memory into the instruction file they read every session, and keeps it in
 step as memories change. Recall, review, stale

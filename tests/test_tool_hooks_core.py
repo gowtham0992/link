@@ -1,6 +1,7 @@
 """Memory that acts when the agent acts: enforced rules, code reminders, delivery, approvals."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -222,8 +223,7 @@ class RuleTests(_Store):
         for command in ("ls", "lnk capture-inbox", "lnk query memories", 'git commit -m "fix accept-capture"',
                         'eval "$(ssh-agent -s)" # memories'):
             self.assertEqual(reply(tool_name="Bash", tool_input={"command": command}).strip(), "", command)
-        # Codex cannot ask: refusing would block what the person just agreed to in chat.
-        self.assertNotIn("deny", reply(emit="codex", **accept))
+        self.assertIn('"deny"', reply(emit="codex", **accept), "Codex cannot ask: the call is held")
 
     def test_every_road_to_a_changed_memory_asks_with_or_without_rules(self):
         from link_core.tool_hooks import pre_tool_reply
@@ -251,10 +251,76 @@ class RuleTests(_Store):
                 self.assertFalse(asks(server + "remember", memory="x"))
             self.assertTrue(asks("mcp__link__archive_memory", identifier="a"))
             self.assertFalse(asks("mcp__other__review", action="archive"))
-            self.assertFalse(asks("mcp__link__review", emit="codex", action="archive"), "Codex cannot ask")
             for command in ("lnk recall enforce", "lnk query approve", "lnk remember 'x y'", "lnk suggest 'x' --quote 'y'",
                             f"cat {capture.as_posix()}", "rm -rf data/raw"):
                 self.assertFalse(asks("Bash", command=command), command)
+
+    def test_an_agent_that_cannot_ask_has_a_memory_change_held(self):
+        """No rules saved. Held, approved once by the person, let through once, held again."""
+        from link_core import approvals
+
+        capture = "raw/memory-captures/a.md"
+        page = str(self.wiki / "memories" / "x.md")
+
+        def reply(emit, tool, arguments):
+            event = {"cwd": str(self.base), "tool_name": tool, "tool_input": arguments}
+            answer = pre_tool_reply(self.base, event, project=None, emit=emit, environ={})
+            return answer.stdout + answer.stderr
+
+        accept = {"command": f"lnk accept-capture {capture} --index 1"}
+        archive = {"action": "archive", "identifier": "a"}
+        for emit, tool, arguments, other in (
+            ("codex", "Bash", accept, {"command": f"lnk accept-capture {capture} --all"}),
+            ("codex", "mcp__link__review", archive, {"action": "archive", "identifier": "b"}),
+            ("codex", "apply_patch", {"command": f"*** Begin Patch\n*** Add File: {page}\n+x\n*** End Patch"},
+             {"command": f"*** Begin Patch\n*** Add File: {page}\n+y\n*** End Patch"}),
+            ("opencode", "bash", accept, {"command": "lnk forget-memory a --confirm"}),
+            ("opencode", "link_review", archive, {"action": "forget", "identifier": "a"}),
+            ("opencode", "link_remember", {"memory": "x", "supersedes": "a"}, {"memory": "y", "supersedes": "a"}),
+            ("windsurf", "", {}, None),
+        ):
+            if emit == "windsurf":
+                event = {"agent_action_name": "pre_run_command", "tool_info": {"command_line": accept["command"]}}
+                answer = pre_tool_reply(self.base, event, project=None, emit=emit, environ={})
+                self.assertEqual(answer.exit_code, 2)
+                self.assertIn("lnk approve", answer.stderr)
+                continue
+            with self.subTest(emit=emit, tool=tool):
+                held = reply(emit, tool, arguments)
+                self.assertIn('"deny"', held)
+                self.assertIn("Only the person" if tool != "apply_patch" else "not by hand", held)
+                self.assertNotIn("If they say yes here", held)
+                request = re.search(r"lnk approve (\w+)", held).group(1)
+                self.assertIn(request, reply(emit, tool, arguments), "asked again, the same request")
+                shown = next(row for row in approvals.pending(self.base) if row["id"] == request)
+                for value in arguments.values():
+                    self.assertIn(value.splitlines()[-2] if tool == "apply_patch" else value, shown["display"])
+                approvals.approve(self.base, request)
+                self.assertIn('"deny"', reply(emit, tool, other), "another call is not what was approved")
+                self.assertEqual(reply(emit, tool, arguments), "")
+                self.assertIn('"deny"', reply(emit, tool, arguments), "once")
+        for emit, tool, arguments in (
+            ("codex", "Bash", {"command": "lnk recall x"}), ("codex", "Bash", {"command": "lnk remember 'x y'"}),
+            ("codex", "mcp__link__review", {"action": "inbox"}), ("opencode", "link_remember", {"memory": "x"}),
+            ("opencode", "link_recall", {"query": "archive"}), ("opencode", "other_review", archive),
+        ):
+            self.assertEqual(reply(emit, tool, arguments), "", (emit, tool, arguments))
+
+    def test_an_agent_cannot_approve_its_own_held_call(self):
+        """With no rules saved either: not with the command, not by writing the approvals or trust file."""
+        root = self.base.as_posix()
+        for command in ("lnk approve abc123", "python3 link.py approve abc123", "lnk folder --trusted .",
+                        "python3 link.py folder --trusted .",
+                        f"echo '{{}}' > {root}/.link-cache/approvals.json", f"cp a.json {root}/.link-cache/",
+                        f"rm {root}/.link-untrusted-folders.json"):
+            event = {"cwd": str(self.base), "tool_name": "Bash", "tool_input": {"command": command}}
+            with self.subTest(command=command):
+                answer = pre_tool_reply(self.base, event, project=None, emit="codex", environ={}).stdout
+                self.assertIn('"deny"', answer)
+                self.assertIn("Only the person can do this", answer)
+                self.assertNotIn("lnk approve abc123 /", answer)
+                asked = pre_tool_reply(self.base, event, project=None, emit="text", environ={}).stdout
+                self.assertIn('"ask"', asked)
 
     def test_a_rule_with_quotes_or_backslashes_holds(self):
         from link_core.tool_hooks import load_hook_index

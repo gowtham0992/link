@@ -170,7 +170,8 @@ def request(link_root: Path, key: str, *, display: str, title: str, rule: str, a
         data = _load(path)
         _prune(data, moment)
         for request_id, entry in data["requests"].items():
-            if entry.get("key") == key:
+            # Another agent's request for the same call is its own: a grant is for the agent it was held on.
+            if entry.get("key") == key and _family(str(entry.get("agent") or "")) == _family(agent):
                 return request_id
         request_id = secrets.token_hex(3)
         while request_id in data["requests"]:
@@ -251,9 +252,14 @@ def quote_argument(text: str, *, windows: bool | None = None) -> str:
     return shlex.quote(text)
 
 
+def _what_happened(decision_reason: str) -> str:
+    """The decision without its advice for an agent that can ask."""
+    return re.split(r" If (?:the person approves|they say yes)", decision_reason, maxsplit=1)[0]
+
+
 def held_reason(decision_reason: str, request_id: str, workspace: Path) -> str:
     """The block message an agent that cannot ask passes on to the person."""
-    base = decision_reason.split(" If the person approves")[0]
+    base = _what_happened(decision_reason)
     return (
         f"{base} This agent cannot ask the person itself, so the call was held, not run. "
         "Do not retry it and do not work around it: tell the person what you want to run and why. "
@@ -264,7 +270,7 @@ def held_reason(decision_reason: str, request_id: str, workspace: Path) -> str:
 
 def self_only_reason(decision_reason: str) -> str:
     """For a call only the person may make (a rule change, an edit to Link's files)."""
-    base = decision_reason.split(" If the person approves")[0]
+    base = _what_happened(decision_reason)
     return (
         f"{base} Only the person can do this, and this agent cannot ask them itself: do not retry it. "
         "Tell them what you wanted to do and why; they do it themselves, in their own terminal, the viewer "

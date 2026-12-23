@@ -67,9 +67,12 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   can put the question to you now always do. It covers every road to a
   changed memory: approving, archiving, restoring, deleting, sharing or
   replacing one (`remember --supersedes`), writing memory or capture files
-  by hand, the viewer's endpoints, and in Claude Code the same actions
-  through Link's MCP tools. Those that cannot ask are unchanged until you
-  save a rule.
+  by hand, the viewer's endpoints, and in Claude Code, Codex and OpenCode
+  the same actions through Link's MCP tools. An agent that cannot ask
+  (Codex, OpenCode, Windsurf, Kiro, Devin CLI) has the call held: you
+  approve it once in LinkBar or with `lnk approve <id>`, and it runs that
+  exact call. It cannot approve its own. Codex asks you to trust the
+  changed hook once after the upgrade (`/hooks`).
 - **Link speaks every open standard for agent context.** Approved
   procedures now compile by default into `.agents/skills/<name>/SKILL.md`,
   the shared Agent Skills location Codex, Cursor, Gemini CLI, Copilot and

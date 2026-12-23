@@ -134,7 +134,7 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         default_settings="~/.codex/hooks.json",
         end_event=None,
         guard_event="UserPromptSubmit",
-        pre_tool=(("PreToolUse", "Bash|apply_patch"),),
+        pre_tool=(("PreToolUse", "|".join(["Bash|apply_patch", *(f"mcp__link__{tool}" for tool in _MCP_REVIEW_TOOLS)])),),
         pre_tool_emit="codex",
         restart_hint=(
             "Restart Codex and approve the hooks when Codex asks you to trust them (/hooks); "
@@ -257,7 +257,10 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         pre_tool=(("Before each tool call", None),),
         pre_tool_emit="opencode",
         post_tool_event="After each tool call",
-        restart_hint="Restart OpenCode; new sessions will start with the Link memory brief.",
+        restart_hint=(
+            "Restart OpenCode; new sessions will start with the Link memory brief. Its first start with a plugin "
+            "can take a few minutes: OpenCode downloads its own plugin packages (about 60 MB), once."
+        ),
     ),
     AgentHookConfig(
         name="windsurf",
