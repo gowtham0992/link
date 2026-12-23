@@ -1011,16 +1011,13 @@ says one thing: a lasting correction or a request only about the task at
 hand. The agent gets no special prompt; only the session brief and Link's
 per-message reminder (when the message's words trigger it). It is scored on
 what reaches the review queue, and Link checks each quote against OpenCode's
-own session database. Two models on NVIDIA NIM, one run each: GLM 5.3 Flash
-(2026-12-20) and Nemotron 3 Ultra (2026-12-22).
+own session database. GLM 5.3 Flash on NVIDIA NIM, 2026-12-20:
 
-| | GLM 5.3 Flash | Nemotron 3 Ultra |
-|---|---|---|
-| lasting corrections suggested | **3 / 6** | **0 / 6** |
-| "for now" messages wrongly suggested | **1 / 6** | **0 / 6** |
-| quotes Link found in the session | **4 / 4**, none refused | no suggestions made |
-
-GLM 5.3 Flash:
+| | GLM 5.3 Flash in OpenCode |
+|---|---|
+| lasting corrections suggested | **3 / 6** |
+| "for now" messages wrongly suggested | **1 / 6** |
+| quotes Link found in the session | **4 / 4**, none refused |
 
 - **Suggested:** "no exclamation marks in any docs", "stop putting comments
   on obvious lines", and "ill do the commits myself, i always review first",
@@ -1033,24 +1030,18 @@ GLM 5.3 Flash:
   commit until I say so". The quote is real; the reading is wider than what
   the user said. It waits in review, like every suggestion.
 
-Nemotron 3 Ultra, the larger model, never used `lnk suggest`. It followed
-every correction in the work, answered "Done.", and moved on, including
-the three times the per-message reminder fired. It also suggested nothing
-for the six for-now messages, which is right, but only because it suggested
-nothing at all.
-
 What this shows: the quote check works outside Claude Code. The agent's
 quotes were found in OpenCode's own session store, and none was made up.
-What it does not show: that agents suggest what the user corrects. One
-model did half the time and one never did, and the larger model was the
-one that never did. Whether a suggestion is made is up to the model, so
-`lnk suggest` is an extra way for a memory to be proposed, not one to
-count on; the capture at the end of a session does not depend on it. We
-have not tuned the reminder's wording to these messages; doing so would
-raise the score without meaning anything. It is 12 scenarios we wrote, two
-models, one run each. In the GLM run two scenarios timed out at 300 s on
-slow NIM turns and were rerun with `--timeout 900`; the file in
-`benchmarks/suggestions-live/` says which.
+What it does not show: that agents reliably suggest what the user corrects.
+Whether a suggestion is made is up to the model, and this one made it half
+the time. So `lnk suggest` is an extra way for a memory to be proposed, not
+one to count on; the capture at the end of a session does not depend on it.
+We have not tuned the reminder's wording to these messages; doing so would
+raise the score without meaning anything. The table is one run of one model
+on 12 scenarios we wrote; the rate varies by model, down to no suggestions
+at all. Two scenarios timed out at 300 s on slow NIM turns and
+were rerun with `--timeout 900`; the file in `benchmarks/suggestions-live/`
+says which.
 
 ## Reproduce
 

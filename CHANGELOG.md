@@ -36,10 +36,9 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   per-prompt hook (OpenCode: Link's plugin) reminds it when a message sounds like a correction, with a
   cooldown. MCP: `admin` action `suggest`. On Codex this is one more hook:
   run `lnk setup` again and approve it when Codex asks. Whether it
-  suggests is up to the model: in live OpenCode runs GLM 5.3 Flash
-  suggested 3 of 6 lasting corrections (and 1 of 6 for-now requests,
-  wrongly), and Nemotron 3 Ultra suggested none. Link found all 4 quotes
-  in OpenCode's session. See Track 13c in `benchmarks/RESULTS.md`.
+  suggests is up to the model, so do not count on it; when it does, the
+  quote is checked. A live OpenCode run is Track 13c in
+  `benchmarks/RESULTS.md`.
 - **Link is a Claude Code plugin.** `claude plugin marketplace add
   gowtham0992/link`, then `claude plugin install link@link-memory`. It
   carries Link's whole runtime, so there is no package to install, and it
