@@ -1694,6 +1694,28 @@ class MiningQualityTests(unittest.TestCase):
 class RevisionDetectionTests(unittest.TestCase):
     """2.1 detector recall: revisions must reach conflict detection."""
 
+    def test_the_opposite_rule_is_a_conflict_and_never_a_duplicate(self):
+        from mcp_package.link_core.memory import memory_conflict_candidates, memory_duplicate_candidates
+        for saved, said in (
+            ("Always use tabs for indentation in this repo.", "Never use tabs for indentation in this repo."),
+            ("Do not use pnpm for installs in the web app.", "Use pnpm for installs in the web app."),
+            ("Use pnpm for installs in the web app.", "Don\u2019t use pnpm for installs in the web app."),
+        ):
+            records = [{"name": "rule", "status": "active", "memory_type": "preference", "scope": "user",
+                        "title": saved.rstrip("."), "tldr": saved, "snippet": saved, "body": f"## Memory\n\n{saved}\n"}]
+            args = (said, None, "preference", "user")
+            self.assertEqual(memory_duplicate_candidates(records, *args), [], said)
+            self.assertTrue(memory_conflict_candidates(records, *args, embedder=lambda texts: []), said)
+            self.assertTrue(memory_duplicate_candidates(records, saved, None, "preference", "user"), saved)
+
+    def test_a_rule_is_kept_however_its_apostrophe_or_its_condition_is_typed(self):
+        from mcp_package.link_core.memory import classify_memory_segment
+        for rule in ("We don\u2019t use semicolons in this codebase.", "When writing SQL, always use CTEs.",
+                     "For Python, always use type hints.", "If a test is flaky, never just retry it."):
+            self.assertIsNotNone(classify_memory_segment(rule), rule)
+        for report in ("When the build runs, it always fails.", "If I push now, the hook never finishes."):
+            self.assertIsNone(classify_memory_segment(report), report)
+
     def test_update_with_new_content_is_not_an_echo_despite_high_containment(self):
         from mcp_package.link_core.memory import is_existing_memory_echo
         records = [{

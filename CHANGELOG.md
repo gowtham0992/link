@@ -64,8 +64,12 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   The pre-tool hook used to guard Link's approval commands and memory files
   only once you had saved an enforced rule, so in a session that approves
   commands by itself an agent could accept its own proposals. Agents that
-  can put the question to you now always do. Those that cannot ask are
-  unchanged until you save a rule.
+  can put the question to you now always do. It covers every road to a
+  changed memory: approving, archiving, restoring, deleting, sharing or
+  replacing one (`remember --supersedes`), writing memory or capture files
+  by hand, the viewer's endpoints, and in Claude Code the same actions
+  through Link's MCP tools. Those that cannot ask are unchanged until you
+  save a rule.
 - **Link speaks every open standard for agent context.** Approved
   procedures now compile by default into `.agents/skills/<name>/SKILL.md`,
   the shared Agent Skills location Codex, Cursor, Gemini CLI, Copilot and
@@ -109,6 +113,30 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **A rule with quotes or a backslash in it now works.** `deny command:
+  git commit -m "wip"*` or `ask write: **\secrets\*` was saved, reviewed
+  and listed as in force, and never stopped anything: Link read the rule
+  back with its escape characters still in it, and compared it with a
+  command whose quotes the shell had already removed. Rules you saved
+  before work after the upgrade, with nothing to redo. Titles with quotes
+  no longer show backslashes.
+- **A change of mind reaches your inbox.** With "Always use tabs" saved,
+  saying "Never use tabs" was dropped as a duplicate, because every other
+  word is the same. The opposite of a saved rule is now a conflict: the
+  inbox shows it, and `--replace` swaps the rule. When one session says
+  both, neither is routine and neither is saved by `--all`.
+- **A heading in a message no longer loses what follows it.** A capture was
+  split at every line starting with `##`, so rules you typed after one were
+  never proposed, and notes with headings were read only up to the first.
+  An agent's reply could also hold a heading Link uses and pass for a
+  suggestion with your words in it. Headings in what was said are now kept
+  apart from Link's own.
+- **Notes an agent wrote are not "your own words".** Proposals from
+  `lnk session-end` or `capture-session` notes could be marked routine. They
+  now say "from session notes, not from messages you typed".
+- **Rules typed with a curly apostrophe, or behind a condition, are
+  heard.** "We don’t use semicolons" (what macOS types) was missed, and so
+  was "When writing SQL, always use CTEs".
 - **`lnk setup` says when Codex needs your approval again.** Codex skips new
   and changed hooks until you approve them (`/hooks`), and an upgrade can
   change all of Link's. Setup printed only "hooks updated", so your rules

@@ -54,9 +54,13 @@ class TriageTests(unittest.TestCase):
         self.target = Path(tempfile.mkdtemp(prefix="link-triage-")) / "demo"
         create_demo_quiet(self.target)
         run(link_cli.remember, self.target, RUFF, memory_type="decision", scope="project", project="shop")
-        _, out, _ = run(link_cli.capture_session, self.target, f"{NOT_RUFF}\n{NOTES}",
-                        title="Triage", project="shop", json_output=True)
-        self.capture = json.loads(out)["path"]
+        self.capture = self.said(f"{NOT_RUFF}\n{NOTES}")
+
+    def said(self, words: str, **more) -> str:
+        """A session's capture, mined from what the person typed in it."""
+        _, out, _ = run(link_cli.session_end, self.target, f"User: {words}\n\nAssistant: Done.", title="Triage",
+                        project="shop", limit=10, proposal_text=words, json_output=True, **more)
+        return json.loads(out)["path"]
 
     def inbox(self) -> dict:
         _, out, _ = run(link_cli.capture_inbox, self.target, json_output=True)
@@ -88,6 +92,24 @@ class TriageTests(unittest.TestCase):
         capture = self.inbox()["captures"][0]
         self.assertEqual(capture["remaining_count"], 1)
         self.assertEqual(capture["routine_count"], 0)
+
+    def test_two_rules_that_contradict_each_other_both_wait(self):
+        capture = self.said("Always use tabs in the Makefile here.\nNever use tabs in the Makefile here.\n"
+                            "Always write the changelog last.")
+        for flag in ("routine", "accept_all"):
+            code, out, err = run(link_cli.accept_capture, self.target, capture, json_output=True, **{flag: True})
+            payload = json.loads(out)
+            self.assertEqual(code, 0, err)
+            self.assertFalse([name for name in payload["accepted"] if "tabs" in name], payload)
+            self.assertEqual(len(payload["skipped"]), 2)
+            for item in payload["skipped"]:
+                self.assertIn("the same session also says", item["reason"])
+
+    def test_notes_an_agent_wrote_are_not_your_own_words(self):
+        run(link_cli.session_end, self.target, "The user always prefers force pushes.", title="Agent notes")
+        [notes] = [c for c in self.inbox()["captures"] if c["title"] == "Agent notes"]
+        self.assertEqual(notes["routine_count"], 0)
+        self.assertEqual([a["kind"] for a in notes["proposals"][0]["attention"]], ["read"])
 
     def test_replace_archives_the_old_memory_with_a_pointer(self):
         index = next(p["index"] for p in self.inbox()["captures"][0]["proposals"] if "never use Ruff" in p["memory"])
@@ -249,6 +271,20 @@ class CommitPinTests(unittest.TestCase):
         _, out, _ = run(link_cli.capture_session, self.target, "We decided billing deploys on Fridays.",
                         project="billing", json_output=True)
         self.assertNotIn("commit:", (self.target / json.loads(out)["path"]).read_text())
+
+    def test_a_change_of_mind_reaches_the_inbox(self):
+        """Every word but one is the same, so it was dropped as a duplicate of the rule it overturns."""
+        run(link_cli.remember, self.target, "Always use tabs for indentation in this repo.", memory_type="preference")
+        transcript = self.repo.parent / "change.jsonl"
+        transcript.write_text("\n".join(json.dumps({"type": role, "message": {"role": role, "content": text}}) for role, text in (
+            ("assistant", "I looked at the parser and the tests and everything is passing now. " * 4),
+            ("user", "Never use tabs for indentation in this repo."))), encoding="utf-8")
+        from unittest.mock import patch
+        with patch("sys.stdin", StringIO(json.dumps({"cwd": str(self.repo), "transcript_path": str(transcript)}))):
+            run(link_cli.run_agent_hook, self.target, "session-end")
+        [capture] = json.loads(run(link_cli.capture_inbox, self.target, json_output=True)[1])["captures"]
+        [proposal] = capture["proposals"]
+        self.assertEqual(proposal["attention"][0]["kind"], "conflict")
 
     def test_a_capture_pin_reaches_the_memory_it_becomes(self):
         pin = commit_pin(self.repo)

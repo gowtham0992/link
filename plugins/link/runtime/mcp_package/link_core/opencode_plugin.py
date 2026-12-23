@@ -31,6 +31,7 @@ function run(argv, event, timeoutMs) {
     try {
       child = spawn(argv[0], argv.slice(1), { stdio: ["pipe", "pipe", "ignore"], windowsHide: true })
     } catch { finish(); return }
+    child.stdout.setEncoding("utf8")  // a letter can be split across two chunks
     child.stdout.on("data", (chunk) => { out += chunk })
     child.on("error", finish)
     child.on("close", finish)
@@ -46,6 +47,7 @@ function typed(parts) {
 
 export const LinkMemory = async ({ directory }) => {
   const briefs = new Map()   // session -> {brief, instructions}, made once per session
+  const retried = new Set()   // sessions whose brief did not arrive the first time
   const notes = new Map()    // session -> a reminder for the next model call
   const turns = new Set()     // sessions whose next system prompt is for the coding model
   const cwd = directory
@@ -64,9 +66,11 @@ export const LinkMemory = async ({ directory }) => {
         const answer = await run(LINK.start, { hook_event_name: "SessionStart", source: "startup", session_id: session, cwd }, 20000)
         let start = { brief: answer, instructions: "" }
         try { start = JSON.parse(answer) } catch {}
-        briefs.set(session, start)
+        // No answer: the hook failed or ran out of time. Ask once more, next turn.
+        if (answer || retried.has(session)) briefs.set(session, start)
+        else retried.add(session)
       }
-      const start = briefs.get(session)
+      const start = briefs.get(session) || { brief: "", instructions: "" }
       if (start.instructions && !output.system.some((text) => SECTIONS.some((heading) => text.includes(heading)))) output.system.push(start.instructions)
       if (start.brief) output.system.push(start.brief)
       if (notes.has(session)) { output.system.push(notes.get(session)); notes.delete(session) }

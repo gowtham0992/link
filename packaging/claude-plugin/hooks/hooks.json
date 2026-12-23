@@ -48,7 +48,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch|mcp__link__review|mcp__link__admin|mcp__link__remember|mcp__link__review_memory|mcp__link__accept_capture|mcp__link__archive_memory|mcp__link__restore_memory|mcp__link__forget_memory|mcp__link__update_memory|mcp__link__set_memory_visibility|mcp__link__remember_memory|mcp__plugin_link_link__review|mcp__plugin_link_link__admin|mcp__plugin_link_link__remember",
         "hooks": [
           {
             "type": "command",

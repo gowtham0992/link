@@ -307,7 +307,7 @@ def run_checkup(
                     for name in claude_mem.project_names(folder)})
     survey = claude_mem.survey(base, projects=names, every_project=every_project,
                                deadline=started + min(budget_seconds or SURVEY_SECONDS, SURVEY_SECONDS))
-    if survey["observations"] or survey["secrets"]:
+    if survey["observations"] or survey["secrets"] or survey["unread"]:
         types = survey["types"] if isinstance(survey["types"], dict) else {}
         sources.append({"agent": "claude-mem", "what": "observations", "path": str(survey["path"]),
                         "count": survey["observations"], "observations": True, "import": "claude-mem",
@@ -401,7 +401,7 @@ def checkup_headline(report: Mapping[str, object]) -> str:
 
 
 def render_checkup_text(report: Mapping[str, object], *, home: Path | None = None, limit: int = 20) -> str:
-    base = str(home or Path.home())
+    base, limit = str(home or Path.home()), max(limit, 0)
     repo = str(report.get("repo") or "")
 
     raw_sources, raw_findings = report.get("sources"), report.get("findings")

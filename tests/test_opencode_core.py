@@ -168,6 +168,14 @@ class SessionTests(OpenCodeCase):
                          ["dont use pip here, use uv"])
         self.assertEqual(list(user_turns(DatabaseSession(self.database, "ses_child001"))), [])
 
+    def test_one_damaged_row_does_not_hide_the_rest(self):
+        self.add("ses_main0001", "user", {"type": "text", "text": "use uv here"})
+        self.add("ses_main0001", "user", {"type": "text", "text": "and pytest"})
+        with sqlite3.connect(self.database) as connection:
+            connection.execute("INSERT INTO part VALUES ('bad', 'msg1', 'ses_main0001', 0, '{half')")
+        connection.close()
+        self.assertEqual(list(user_turns(DatabaseSession(self.database, "ses_main0001"))), ["use uv here", "and pytest"])
+
     def test_the_plugins_session_id_finds_this_session_and_the_folder_finds_recent_ones(self):
         self.add("ses_main0001", "user", {"type": "text", "text": "hello"})
         self.add("ses_older001", "user", {"type": "text", "text": "earlier"})
@@ -180,6 +188,15 @@ class SessionTests(OpenCodeCase):
         for bad in ("../../etc", "ses_unknown01"):
             self.assertEqual(session_transcripts(self.work, env={**env, "OPENCODE_SESSION_ID": bad},
                                                  home=self.home)[0], [])
+
+    @unittest.skipIf(sys.platform == "win32", "symlinks need a privilege on Windows")
+    def test_a_session_opened_through_a_symlink_is_in_that_folder(self):
+        other = self.home / "shortcut"
+        other.symlink_to(self.work)
+        self.add("ses_main0001", "user", {"type": "text", "text": "hello"}, directory=other)
+        for cwd in (self.work, other):
+            self.assertEqual(session_transcripts(cwd, env={"XDG_DATA_HOME": str(self.data_home)}, home=self.home)[1],
+                             [DatabaseSession(self.database, "ses_main0001")])
 
     def test_a_missing_or_broken_database_is_no_sessions(self):
         env = {"OPENCODE_SESSION_ID": "ses_main0001", "XDG_DATA_HOME": str(self.data_home)}
@@ -222,6 +239,15 @@ FAKE_LINK = r"""
 import json, sys
 event, payload = sys.argv[2], json.loads(sys.stdin.read() or "{}")
 if event == "session-start":
+    if payload["session_id"] in ("late", "never"):  # the first try fails; "never" fails every time
+        import pathlib
+        log = pathlib.Path(__file__).with_name(payload["session_id"])
+        log.write_text((log.read_text() if log.exists() else "") + "x")
+        if payload["session_id"] == "never" or log.read_text() == "x":
+            sys.exit(1)
+        sys.stdout.buffer.write(b'{"brief": "caf\xc3'); sys.stdout.flush()
+        import time; time.sleep(0.2)
+        sys.stdout.buffer.write(b'\xa9"}'); sys.exit(0)
     print(json.dumps({"brief": "BRIEF " + payload["session_id"], "instructions": "## Link — Local Agent Memory\nRULES"}))
 elif event == "prompt-check" and "uv" in payload["prompt"]:
     print("REMIND")
@@ -250,6 +276,8 @@ await turn("s2"); out.withSection = await system("s2", ["## Link — Local Agent
 try { await hooks["tool.execute.before"]({ tool: "bash", sessionID: "s1" }, { args: { command: "git push --force" } }); out.blocked = null }
 catch (error) { out.blocked = error.message }
 await hooks["tool.execute.before"]({ tool: "bash", sessionID: "s1" }, { args: { command: "ls" } })
+out.late = []
+for (const session of ["late", "late", "late", "never", "never", "never"]) { await turn(session); out.late.push((await system(session, []))[0] || "") }
 const read = { output: "x = 1" }
 await hooks["tool.execute.after"]({ tool: "read", sessionID: "s1", args: { filePath: "a.py" } }, read)
 out.read = read.output
@@ -273,11 +301,15 @@ class PluginBehaviourTests(unittest.TestCase):
                                   capture_output=True, text=True, encoding="utf-8", timeout=60)
             self.assertEqual(done.returncode, 0, done.stderr)
             out = json.loads(done.stdout)
+            tries = (folder / "never").read_text(encoding="utf-8")
         self.assertEqual(out["title"], ["You are a title generator."])  # nothing spent on the title
         self.assertEqual(out["first"], ["You are opencode.", "## Link — Local Agent Memory\nRULES", "BRIEF s1", "REMIND"])
         self.assertEqual(out["second"], ["You are opencode.", "## Link — Local Agent Memory\nRULES", "BRIEF s1"])
         self.assertEqual(out["withSection"], ["## Link — Local Agent Memory\nalready here", "BRIEF s2"])
         self.assertEqual(out["blocked"], "held: ask the person")
+        # A brief that failed is asked for once more, not on every turn; a letter split across chunks stays whole.
+        self.assertEqual(out["late"], ["", "café", "café", "", "", ""])
+        self.assertEqual(tries, "xx")
         self.assertEqual(out["read"], "x = 1\n\nMEMORY for a.py")
         self.assertEqual(out["env"], {"OPENCODE_SESSION_ID": "s1"})
 

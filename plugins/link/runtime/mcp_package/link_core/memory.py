@@ -532,6 +532,8 @@ _NEGATION_FALSE_COMPOUNDS = (
 
 
 def has_negation(value: str) -> bool:
+    # macOS and phones type don\u2019t, which is the same word as don't.
+    value = value.replace("\u2019", "'")
     compact = compact_memory_text(value)
     tokens = set(compact.split())
     if tokens & NEGATION_TERMS:
@@ -3810,6 +3812,7 @@ def memory_duplicate_candidates(
     new_title = compact_memory_text(title_value)
     new_body = compact_memory_text(text)
     new_tokens = memory_tokens(f"{title_value} {text}")
+    new_negated = has_negation(f"{title_value} {text}")
     project_name = normalize_project(project)
     candidates: list[tuple[int, dict[str, object]]] = []
 
@@ -3831,7 +3834,8 @@ def memory_duplicate_candidates(
         if new_title and record_title == new_title:
             score = max(score, 96)
             reasons.append("same_title")
-        if len(new_body) >= 40 and new_body in record_text:
+        if len(new_body) >= 40 and new_body in record_text and not (
+                NEGATION_TERMS & set(record_text.partition(new_body)[0].split()[-3:])):
             score = max(score, 94)
             reasons.append("same_memory_text")
 
@@ -3842,7 +3846,10 @@ def memory_duplicate_candidates(
             str(record.get("memory_type") or "") == memory_type
             and str(record.get("scope") or "") == scope
         )
-        if same_kind and len(overlap) >= 5 and overlap_ratio >= 0.72:
+        # "Never use tabs here" shares every other word with "Always use tabs
+        # here". That is the opposite rule, for the conflict check to report:
+        # called a duplicate, a change of mind was dropped without a word.
+        if same_kind and len(overlap) >= 5 and overlap_ratio >= 0.72 and new_negated == has_negation(claim_text):
             score = max(score, min(92, int(70 + overlap_ratio * 25)))
             reasons.append("high_token_overlap")
 
@@ -3980,6 +3987,7 @@ def transition_old_values(text: str) -> set[str]:
 def negated_claim_tokens(text: str) -> set[str]:
     """Stemmed content words of what the text says is no longer true."""
     words: set[str] = set()
+    text = text.replace("\u2019", "'")
     for pattern in _NEGATED_OBJECT_RES:
         for match in pattern.finditer(text):
             words |= stemmed_memory_tokens(significant_memory_tokens(match.group("obj")))
@@ -4682,6 +4690,17 @@ _NOT_A_VERB_RE = re.compile(
 )
 
 
+def _past_leading_clauses(lower: str) -> str:
+    """"for python, always use type hints" -> "always use type hints"."""
+    text = lower
+    for _ in range(3):
+        trimmed = _LEADING_CLAUSE_RE.sub("", text, count=1)
+        if trimmed == text:
+            break
+        text = trimmed
+    return text
+
+
 def tells_what_to_do(lower: str) -> bool:
     """Whether a sentence directs, rather than reports. Expects lower case."""
     if _MODAL_RE.search(lower):
@@ -4689,12 +4708,7 @@ def tells_what_to_do(lower: str) -> bool:
     # "Releases ship from main; never deploy from a feature branch."
     if re.search(r"[;:,\u2014]\s*(?:and |so )?(?:please )?(?:always|never)\s+\w", lower):
         return True
-    text = lower
-    for _ in range(3):
-        trimmed = _LEADING_CLAUSE_RE.sub("", text, count=1)
-        if trimmed == text:
-            break
-        text = trimmed
+    text = _past_leading_clauses(lower)
     if re.match(r"(?:always|never|avoid|do not|don't|dont)\b", text):
         return True
     words = text.split()
@@ -4882,7 +4896,7 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
         if not explicit and candidate != text and non_durable_reason(candidate):
             # "ok so do not stop until it is done": the lead-in hid the order.
             return None
-        candidate_lower = candidate.lower()
+        candidate_lower = candidate.lower().replace("\u2019", "'")
         for memory_type, scope, score, reason, patterns in checks:
             matched = False
             for pattern in patterns:
@@ -4893,6 +4907,8 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
                     and not explicit
                     and not _FIRST_PERSON_RE.search(candidate_lower)
                     and not _IMPERATIVE_ABSOLUTE_RE.search(candidate_lower)
+                    # "When writing SQL, always use CTEs."
+                    and not re.match(r"(?:always|never)\b", _past_leading_clauses(candidate_lower))
                 ):
                     continue
                 matched = True

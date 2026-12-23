@@ -225,6 +225,62 @@ class RuleTests(_Store):
         # Codex cannot ask: refusing would block what the person just agreed to in chat.
         self.assertNotIn("deny", reply(emit="codex", **accept))
 
+    def test_every_road_to_a_changed_memory_asks_with_or_without_rules(self):
+        from link_core.tool_hooks import pre_tool_reply
+
+        def asks(tool, emit="text", **arguments):
+            event = {"cwd": str(self.base), "tool_name": tool, "tool_input": arguments}
+            return "ask" in pre_tool_reply(self.base, event, project=None, emit=emit, environ={}).stdout
+
+        capture = self.base / "raw" / "memory-captures" / "a.md"
+        for claim, rules in (("Release notes are for people.", []),
+                             ("Never force-push to main.", ["ask command: git push --force"])):
+            self._memory(claim, rules)
+            for command in ("lnk restore-memory a", "lnk set-memory-visibility a team",
+                            "lnk remember 'Force pushing is fine' --supersedes a", "lnk remember 'x y' --super=a",
+                            "curl -X POST localhost:3000/api/set-memory-visibility", f"cp x.md {capture.as_posix()}"):
+                self.assertTrue(asks("Bash", command=command), command)
+            self.assertTrue(asks("Write", file_path=str(capture), content="## Proposal Source"))
+            for server in ("mcp__link__", "mcp__plugin_link_link__"):
+                self.assertTrue(asks(server + "review", action="reviewed", identifier="a"))
+                self.assertTrue(asks(server + "review", action="Archive", identifier="a"))
+                self.assertTrue(asks(server + "admin", action="accept-capture", arguments="{}"))
+                self.assertTrue(asks(server + "remember", memory="x", supersedes="a"))
+                self.assertFalse(asks(server + "review", action="inbox"))
+                self.assertFalse(asks(server + "admin", action="suggest", arguments="{}"))
+                self.assertFalse(asks(server + "remember", memory="x"))
+            self.assertTrue(asks("mcp__link__archive_memory", identifier="a"))
+            self.assertFalse(asks("mcp__other__review", action="archive"))
+            self.assertFalse(asks("mcp__link__review", emit="codex", action="archive"), "Codex cannot ask")
+            for command in ("lnk recall enforce", "lnk query approve", "lnk remember 'x y'", "lnk suggest 'x' --quote 'y'",
+                            f"cat {capture.as_posix()}", "rm -rf data/raw"):
+                self.assertFalse(asks("Bash", command=command), command)
+
+    def test_a_rule_with_quotes_or_backslashes_holds(self):
+        from link_core.tool_hooks import load_hook_index
+
+        self._memory('Never commit "wip".', ['deny command: git commit -m "wip"*', "ask write: **\\secrets\\*"])
+        for command in ('git commit -m "wip"', "git commit -m 'wip' --amend", "git commit -m wip"):
+            self.assertEqual((self._decide("Bash", command=command) or {}).get("decision"), "deny", command)
+        self.assertIsNone(self._decide("Bash", command='git commit -m "real message"'))
+        self.assertEqual(self._decide("Write", file_path=str(self.base / "secrets" / "a.env"))["decision"], "ask")
+        # An index compiled by an older Link still holds the misread rule: it is built again.
+        load_hook_index(self.wiki, self.base)
+        cache = self.base / ".link-cache" / "hook-index.json"
+        old = json.loads(cache.read_text(encoding="utf-8"))
+        cache.write_text(json.dumps({**old, "version": 2, "rules": []}), encoding="utf-8")
+        self.assertEqual(len(load_hook_index(self.wiki, self.base)["rules"]), 2)
+
+    def test_the_hook_is_installed_for_links_own_tools(self):
+        from link_core.agent_hooks import PRE_TOOL_MATCHER
+        from link_core.tool_hooks import _MCP_GOVERNANCE_ACTIONS, _MCP_GOVERNANCE_TOOLS
+
+        matched = PRE_TOOL_MATCHER.split("|")
+        for tool in {*_MCP_GOVERNANCE_ACTIONS, *_MCP_GOVERNANCE_TOOLS, "remember", "remember_memory"}:
+            self.assertIn(f"mcp__link__{tool}", matched)
+        # Exact names only: anything else in it and Claude Code reads the whole matcher as a pattern.
+        self.assertRegex(PRE_TOOL_MATCHER, r"\A[A-Za-z0-9_|]+\Z")
+
     def test_a_hand_edit_to_a_nested_memory_refreshes_the_index(self):
         nested = self.wiki / "memories" / "team"
         nested.mkdir()

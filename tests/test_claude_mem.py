@@ -112,7 +112,10 @@ class ReaderTests(unittest.TestCase):
         connection.close()
         with self.assertRaises(ImportError_):
             collect_import_units("claude-mem", home=self.home)
-        self.assertEqual(run_checkup(self.home, home=self.home)["findings"], [])
+        report = run_checkup(self.home, home=self.home)
+        self.assertEqual(report["findings"], [])
+        # Not read is not the same as nothing to see.
+        self.assertIn("a layout Link does not recognise", render_checkup_text(report, home=self.home))
 
 
 class CheckupTests(unittest.TestCase):

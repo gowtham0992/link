@@ -258,6 +258,7 @@ from link_core.capture import (
     capture_inbox as _core_capture_inbox,
     capture_proposal_selection as _core_capture_proposal_selection,
     capture_proposal_source as _core_capture_proposal_source,
+    contradicting_proposal as _core_contradicting_proposal,
     proposal_attention as _core_proposal_attention,
     capture_records as _core_capture_records,
     capture_proposal_fingerprints as _core_capture_proposal_fingerprints,
@@ -2495,12 +2496,17 @@ def _accept_capture_all(
         if routine_only:
             attention = _core_proposal_attention(
                 proposal, records=live_records, meta=capture_meta,
-                mined_from_user_turns=from_user, project=str(selection.get("project") or ""),
+                mined_from_user_turns=from_user, project=str(selection.get("project") or ""), others=items,
             )
             if attention:
                 skipped.append({"index": position, "title": str(proposal.get("title") or ""),
                                 "reason": "; ".join(item["detail"] for item in attention)})
                 continue
+        said_both = _core_contradicting_proposal(proposal, items, project=str(selection.get("project") or ""))
+        if said_both:
+            skipped.append({"index": position, "title": str(proposal.get("title") or ""),
+                            "reason": f"the same session also says \u201c{said_both}\u201d"})
+            continue
         # One keystroke must never turn an injection-shaped proposal into
         # memory: it waits for a look and an --index accept, like a conflict.
         labels = proposal.get("injection_warnings")

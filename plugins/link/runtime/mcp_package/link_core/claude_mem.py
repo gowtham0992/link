@@ -112,7 +112,8 @@ def _facts(value: str) -> list[str]:
         items = json.loads(value) if value else []
     except ValueError:
         return [value] if value.strip() else []
-    return [str(item) for item in items if str(item).strip()] if isinstance(items, list) else []
+    return [str(item) for item in items if isinstance(item, (str, int, float)) and str(item).strip()] \
+        if isinstance(items, list) else []
 
 
 def observation_text(row: Mapping[str, str]) -> str:
@@ -175,7 +176,9 @@ def survey(home: Path, *, projects: Iterable[str] = (), every_project: bool = Fa
         where, values = _project_filter(names)
         clause = f" WHERE {where}" if where else ""
         columns = _columns(connection, "observations")
-        if "type" in columns and "project" in columns:
+        if not {"type", "project"} <= columns:
+            report["unread"] = "its database has a layout Link does not recognise"
+        else:
             counts = dict(connection.execute(
                 f"SELECT type, COUNT(*) FROM observations{clause} GROUP BY type", values).fetchall())  # noqa: S608
             types = {str(kind): int(total) for kind, total in counts.items()}

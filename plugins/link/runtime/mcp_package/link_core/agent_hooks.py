@@ -49,7 +49,17 @@ GUARD_TIMEOUT_SECONDS = 10
 TOOL_HOOK_TIMEOUT_SECONDS = 10
 # Claude Code's tools, then Devin CLI's: Devin runs the hooks in
 # ~/.claude/settings.json by default, with its own tool names.
-PRE_TOOL_MATCHER = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch"
+# Then Link's own MCP tools that can approve, change or delete a memory. Names
+# only, no pattern: a matcher with one is matched another way.
+_MCP_REVIEW_TOOLS = (
+    "review", "admin", "remember", "review_memory", "accept_capture", "archive_memory", "restore_memory",
+    "forget_memory", "update_memory", "set_memory_visibility", "remember_memory",
+)
+PRE_TOOL_MATCHER = "|".join([
+    "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch",
+    *(f"mcp__link__{tool}" for tool in _MCP_REVIEW_TOOLS),
+    *(f"mcp__plugin_link_link__{tool}" for tool in _MCP_REVIEW_TOOLS[:3]),
+])
 POST_TOOL_MATCHER = "Read|Edit|Write|MultiEdit"
 
 _HOOK_SCRIPT_MARKERS = ("link.py", "link_hook.py")

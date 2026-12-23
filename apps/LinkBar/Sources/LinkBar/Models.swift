@@ -459,9 +459,13 @@ struct MemoryPage: Identifiable {
                     guard let colon = line.firstIndex(of: ":") else { continue }
                     let key = line[..<colon].trimmingCharacters(in: .whitespaces)
                     var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-                    value = value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-                    // YAML-quoted titles escape inner quotes; show them plain.
-                    meta[key] = value.replacingOccurrences(of: "\\\"", with: "\"")
+                    if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") {
+                        // Only the outer pair: a title can end in a quote of its own.
+                        value = String(value.dropFirst().dropLast())
+                        // Quoted values escape inner quotes and backslashes; show them plain.
+                        value = value.replacingOccurrences(of: #"\\(["\\])"#, with: "$1", options: .regularExpression)
+                    }
+                    meta[key] = value
                 }
                 body = parts.dropFirst().joined(separator: "\n---")
                     .trimmingCharacters(in: .whitespacesAndNewlines)

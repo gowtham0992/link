@@ -143,7 +143,7 @@ lnk accept-capture raw/memory-captures/&lt;capture&gt;.md --index 1
 lnk redact-capture raw/memory-captures/&lt;capture&gt;.md
 lnk delete-capture raw/memory-captures/&lt;capture&gt;.md --confirm
 lnk dedup-captures            # collapse inbox captures that offer nothing new (--confirm applies)</code></pre>
-        <p>Accepting a proposal is your review: the memory is saved as reviewed, with no second <code>review-memory</code> step. Add <code>--keep-pending</code> to save it and review later. An agent that runs <code>accept-capture</code> is asked first, like <code>review-memory</code>, and the MCP accept tool leaves what it saves pending.</p>
+        <p>Accepting a proposal is your review: the memory is saved as reviewed, with no second <code>review-memory</code> step. Add <code>--keep-pending</code> to save it and review later. Where an agent can put a question to you, running <code>accept-capture</code> asks you first, like <code>review-memory</code>; the MCP accept tool leaves what it saves pending.</p>
 
                 <h2 id="guard">Proactive Guard</h2>
         <p>On Claude Code, Link checks each prompt against your constraint-shaped memories (never / always / only / do not) and interrupts exactly once when one strongly applies: <em>"let's deploy payments on Friday"</em> surfaces your deploys-on-Tuesdays memory before the agent acts. Silence is the normal output - unrelated and weak-overlap prompts pass untouched - and each firing is recorded locally as a <code>guard</code> event. Installed automatically with session hooks.</p>
@@ -162,7 +162,7 @@ lnk import kiro           # Kiro's own memories, one proposal per record
 lnk import claude-mem     # claude-mem's decisions, one proposal per observation
 lnk import codex          # AGENTS.md (minus Link's own section) + Codex's MEMORY.md
 lnk import file --file chatgpt-memories.txt   # anything pasted to a file</code></pre>
-        <p>The inbox marks each proposal routine or <em>look first</em>, with the reason: it contradicts a memory you approved, it came from something an agent read (another agent's store, an imported file, a session that read the web), it reads like an injected instruction, or its words do not say it is a standing rule. <code>lnk accept-capture FILE --routine</code> accepts only the routine ones, so your reading goes to the rest. When a proposal revises a memory, <code>--index N --replace</code> archives the old one with a pointer to the new, so only one version stays live.</p>
+        <p>The inbox marks each proposal routine or <em>look first</em>, with the reason: it contradicts a memory you approved or something else you said in that session, it came from something an agent read or wrote (another agent's store, an imported file, session notes, a session that read the web), it reads like an injected instruction, or its words do not say it is a standing rule. <code>lnk accept-capture FILE --routine</code> accepts only the routine ones, so your reading goes to the rest. When a proposal revises a memory, <code>--index N --replace</code> archives the old one with a pointer to the new, so only one version stays live.</p>
         <p>Review at bulk speed when a capture is trustworthy: <code>lnk accept-capture FILE --all</code> accepts every proposal (duplicates, conflicts and anything that reads like an injected instruction are skipped and reported by number, never forced), and <code>lnk delete-capture TARGET --all --confirm</code> clears the whole inbox with dismissals recorded.</p>
 
         <h2 id="digest">Weekly Digest</h2>

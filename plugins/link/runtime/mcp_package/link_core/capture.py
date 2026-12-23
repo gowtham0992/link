@@ -338,8 +338,9 @@ def write_session_capture(
     # reads exactly what the hook mined — not the assistant's prose beneath.
     mined = (proposal_text or "").strip()
     mined_section = ""
-    if mined and mined != original_notes:
-        mined_section = f"\n## Proposal Source\n\nMemory is mined only from these (the user's own turns):\n\n{redact(mined)}\n"
+    if mined:
+        mined_section = ("\n## Proposal Source\n\nMemory is mined only from these (the user's own turns):\n\n"
+                         f"{_embedded(redact(mined))}\n")
 
     imported_section = ""
     if imported_memories is not None:
@@ -357,7 +358,7 @@ def write_session_capture(
 
     trail_section = ""
     if decision_trail:
-        safe_lines = [f"- {redact(str(line))}" for line in decision_trail]
+        safe_lines = [f"- {' '.join(redact(str(line)).split())}" for line in decision_trail]
         trail_section = "\n## How Link Read This Session\n\n" + "\n".join(safe_lines) + "\n"
 
     if password_hits and "password in prose" not in secret_warnings:
@@ -389,11 +390,11 @@ Captured locally for Link memory review. This raw note is proposal-only until th
 
 ## Source Input
 
-{source_value}
+{_embedded(source_value)}
 {trail_section}{mined_section}{imported_section}
 ## Notes
 
-{notes}
+{_embedded(notes)}
 """,
     )
     return {
@@ -407,6 +408,29 @@ Captured locally for Link memory review. This raw note is proposal-only until th
         "conversation": conversation,
         "refreshed": refreshed_capture is not None,
     }
+
+
+_SECTION_HEADING_RE = re.compile(r"^(\\*)(?=##[ \t])", re.MULTILINE)
+_ESCAPED_HEADING_RE = re.compile(r"^\\(\\*)(?=##[ \t])", re.MULTILINE)
+
+
+def _embedded(text: str) -> str:
+    """Someone's words, safe to put inside a capture file.
+
+    A capture is split at its `## ` headings, and a message can hold one of
+    its own: everything you said after "## Background" was lost, and an
+    agent's reply holding "## Imported Memories" was read as a suggestion
+    you had been quoted on.
+    """
+    return _SECTION_HEADING_RE.sub(r"\\\1", text)
+
+
+def _capture_section(body: str, heading: str) -> str | None:
+    """One of the sections Link writes above the notes; never one the notes contain."""
+    notes = re.search(r"^## Notes[ \t]*$", body, flags=re.MULTILINE)
+    head = body[:notes.start()] if notes else body
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*$(.*?)(?=^## |\Z)", head, flags=re.MULTILINE | re.DOTALL)
+    return _ESCAPED_HEADING_RE.sub(r"\1", match.group(1).strip()) if match else None
 
 
 def resolve_capture_file(root: Path, capture: str, *, max_len: int | None = None) -> Path | None:
@@ -482,8 +506,9 @@ def resolve_capture_file(root: Path, capture: str, *, max_len: int | None = None
 def capture_notes_from_markdown(text: str) -> tuple[dict[str, object], str]:
     """Return capture frontmatter and the `## Notes` body when present."""
     meta, body = parse_frontmatter(text)
-    match = re.search(r"^## Notes\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    notes = match.group(1).strip() if match else body.strip()
+    # The last section Link writes: a heading further down is the notes' own.
+    match = re.search(r"^## Notes[ \t]*$(.*)\Z", body, flags=re.MULTILINE | re.DOTALL)
+    notes = _ESCAPED_HEADING_RE.sub(r"\1", match.group(1).strip()) if match else body.strip()
     return meta, notes
 
 
@@ -495,10 +520,10 @@ def capture_imported_memories(text: str) -> tuple[str, list[dict[str, object]]] 
     records would put words in front of the person that no agent wrote.
     """
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## Imported Memories\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "Imported Memories")
+    if section is None:
         return None
-    block = re.search(r"```json\s*\n(.*?)\n```", match.group(1), flags=re.DOTALL)
+    block = re.search(r"```json\s*\n(.*?)\n```", section, flags=re.DOTALL)
     try:
         data = json.loads(block.group(1)) if block else {}
     except json.JSONDecodeError:
@@ -554,10 +579,9 @@ def capture_proposal_source(text: str) -> str | None:
     assistant's prose is never re-attributed as the user's preference.
     """
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## Proposal Source\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "Proposal Source")
+    if section is None:
         return None
-    section = match.group(1).strip()
     # Drop the leading explanatory sentence Link writes above the turns.
     section = re.sub(
         r"^Memory is mined only from these \(the user's own turns\):\s*",
@@ -569,18 +593,35 @@ def capture_proposal_source(text: str) -> str | None:
 def capture_decision_trail(text: str) -> list[str]:
     """Return the `## How Link Read This Session` bullet lines when present."""
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## How Link Read This Session\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "How Link Read This Session")
+    if section is None:
         return []
     return [
         line.lstrip("- ").strip()
-        for line in match.group(1).strip().splitlines()
+        for line in section.splitlines()
         if line.strip().startswith("-")
     ]
 
 
 def _no_embedding(_texts: list[str]) -> list[list[float]]:
     return []
+
+
+def contradicting_proposal(
+    proposal: Mapping[str, object], others: Iterable[Mapping[str, object]], *, project: str = "",
+) -> str:
+    """The title of another proposal in the same capture that says the opposite, or ""."""
+    pretend = [
+        {"name": f"proposal-{position}", "title": other.get("title"), "tldr": other.get("memory"), "status": "active",
+         "memory_type": other.get("memory_type"), "scope": other.get("scope"), "project": other.get("project") or project}
+        for position, other in enumerate(others) if other is not proposal
+    ]
+    found = memory_conflict_candidates(
+        pretend, str(proposal.get("memory") or ""), str(proposal.get("title") or "") or None,
+        str(proposal.get("memory_type") or "note"), str(proposal.get("scope") or "user"),
+        project=str(proposal.get("project") or project or ""), limit=1, embedder=_no_embedding,
+    )
+    return str(found[0].get("title") or "") if found else ""
 
 
 def proposal_attention(
@@ -590,13 +631,15 @@ def proposal_attention(
     meta: Mapping[str, object],
     mined_from_user_turns: bool,
     project: str = "",
+    others: Iterable[Mapping[str, object]] = (),
 ) -> list[dict[str, str]]:
     """Why a proposal deserves a real look before it is accepted.
 
     Approval only protects anything while people read what they approve. So
     the proposals that can do harm are named, and the rest are routine: a
     routine proposal is something you said, in words that make it a standing
-    rule, that contradicts nothing you have already approved. Accepting routine ones in one go still saves nothing
+    rule, that contradicts nothing you have already approved and nothing else
+    in the same session. Accepting routine ones in one go still saves nothing
     you did not click on; it just keeps the reading for the ones that need it.
 
     Lexical checks only, no model load: the inbox reads this on every refresh.
@@ -621,10 +664,12 @@ def proposal_attention(
     elif str(meta.get("source_type") or "").strip().lower() == "import":
         reasons.append({"kind": "read", "detail": "from an imported file, not something you said"})
     elif not mined_from_user_turns:
+        # Notes an agent wrote about the session ("the user prefers ..."), or
+        # a transcript saved whole: nothing shows these are your own words.
         untrusted = str(meta.get("untrusted_inputs") or "").strip()
-        if untrusted:
-            reasons.append({"kind": "read",
-                            "detail": f"the session read {untrusted} content and this may be from it"})
+        reasons.append({"kind": "read", "detail":
+                        f"the session read {untrusted} content and this may be from it" if untrusted
+                        else "from session notes, not from messages you typed"})
     quote = str(proposal.get("quote") or "")
     if quote and not proposal.get("quote_found"):
         reasons.append({"kind": "unchecked", "detail": "your agent says you said this; Link could not check it"})
@@ -648,6 +693,10 @@ def proposal_attention(
         reasons.append({"kind": "conflict",
                         "detail": f"contradicts \u201c{other.get('title') or other.get('name')}\u201d",
                         "memory": str(other.get("name") or "")})
+    # You said one thing, then the other: which you meant is not a guess to make.
+    other_title = contradicting_proposal(proposal, others, project=project)
+    if other_title:
+        reasons.append({"kind": "conflict", "detail": f"the same session also says \u201c{other_title}\u201d"})
     return reasons
 
 
@@ -1118,6 +1167,7 @@ def capture_records(
             attention = [] if saved else proposal_attention(
                 proposal, records=saved_memories, meta=meta,
                 mined_from_user_turns=from_user, project=capture_project,
+                others=[item for item in proposal_items if isinstance(item, dict)],
             )
             routine_count += not saved and not attention
             if position > preview_cap:

@@ -112,8 +112,8 @@ def _opencode_turns(source: DatabaseSession) -> Iterator[str]:
         JOIN message ON message.id = part.message_id
         JOIN session ON session.id = part.session_id
         WHERE part.session_id = ? AND session.parent_id IS NULL
-          AND json_extract(message.data, '$.role') = 'user'
-          AND json_extract(part.data, '$.type') = 'text'
+          AND CASE WHEN json_valid(message.data) THEN json_extract(message.data, '$.role') END = 'user'
+          AND CASE WHEN json_valid(part.data) THEN json_extract(part.data, '$.type') END = 'text'
         ORDER BY part.time_created, part.id
     """
     try:
@@ -208,9 +208,11 @@ def _opencode_sessions(database: Path, *, session: str = "", folder: Path | None
                 rows = connection.execute("SELECT id FROM session WHERE id = ? AND parent_id IS NULL",
                                           (session,)).fetchall()
             else:
-                rows = connection.execute(
-                    "SELECT id FROM session WHERE directory = ? AND parent_id IS NULL AND time_updated >= ? "
-                    "ORDER BY time_updated DESC LIMIT ?", (str(folder), since, RECENT_SESSIONS)).fetchall()
+                # OpenCode keeps the folder as it was opened, which may be through a symlink.
+                here = os.path.realpath(str(folder))
+                rows = [row for row in connection.execute(
+                    "SELECT id, directory FROM session WHERE parent_id IS NULL AND time_updated >= ? "
+                    "ORDER BY time_updated DESC", (since,)) if os.path.realpath(str(row[1])) == here][:RECENT_SESSIONS]
         finally:
             connection.close()
     except sqlite3.Error:
