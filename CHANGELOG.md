@@ -179,6 +179,32 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 - **The bundled `link-memory` skill keeps its name and description.** Its
   frontmatter was not valid YAML, so strict readers, Claude Code among
   them, loaded the skill without either.
+- **Forgetting a memory removes what still named it.** The page was deleted,
+  but a title it had before an edit stayed in `wiki/log.md`, its name stayed
+  in receipts and the digest, and its text stayed in the search cache until
+  the next recall. All of that now goes at once. `lnk forget-memory` also
+  names the copies that are yours to clear: backups, sync history, the note
+  it came from.
+- **Long session notes reach Link over MCP.** On the default tool set,
+  `admin` cut its arguments at 4,000 characters, so `session_end` with more
+  than that failed with a JSON error. Notes are now kept up to 100,000
+  characters, and Link says how much it left out beyond that.
+- **A long memory is refused, not cut.** Over MCP, a memory of more than
+  4,000 characters was saved without its end and reported as saved.
+- **Double brackets in a memory are not a broken link.** "In bash, use
+  `[[ -f file ]]`" made `lnk validate` and `lnk doctor` fail. Memories are
+  your words, so only compiled pages are checked for dead links, and the
+  viewer shows such brackets as you wrote them.
+- **A restored backup is a healthy workspace.** Backups hold files, so empty
+  folders were lost and every restore of a young workspace ended with
+  "Integrity: failed". They are put back. The command the preview prints
+  now works when the backup is in another folder, and keeps
+  `--include-raw`.
+- **Plain errors.** `lnk doctor` on a missing folder and any write to a
+  read-only one ended in a traceback, the second after ten seconds. Both now
+  say what is wrong. The hints for `lnk sync --init`, `lnk init` and
+  `lnk handoff` can be pasted as printed, and `lnk disconnect --help` lists
+  OpenCode.
 
 ## [6.1.0] - 2026-12-07
 

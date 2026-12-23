@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .log import refresh_log_anchor
+from .schema import REQUIRED_WIKI_DIRS
 from .validation import validate_wiki
 
 
@@ -364,7 +365,11 @@ def restore_backup(
                         pass
             raise
 
+    # An archive holds files, so a folder that was empty is not in it: put it back.
+    (root / "raw").mkdir(exist_ok=True)
     if "wiki" in plan["restore_roots"]:
+        for name in REQUIRED_WIKI_DIRS:
+            (root / "wiki" / name).mkdir(exist_ok=True)
         # The restored log is the backup's history: accept its head.
         refresh_log_anchor(root / "wiki")
 

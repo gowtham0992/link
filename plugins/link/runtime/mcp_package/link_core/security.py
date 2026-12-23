@@ -223,7 +223,7 @@ def find_sensitive_filenames(
     """Find secret-looking filenames under a Link root."""
     root = target.expanduser().resolve()
     matches: list[str] = []
-    stack = [root]
+    stack = [root] if root.is_dir() else []
     while stack:
         current = stack.pop()
         for path in current.iterdir():
@@ -247,7 +247,7 @@ def iter_scannable_files(
     """Return text-like files worth scanning for secret-looking values."""
     root = target.expanduser().resolve()
     files: list[Path] = []
-    stack = [root]
+    stack = [root] if root.is_dir() else []
     while stack:
         current = stack.pop()
         for path in current.iterdir():

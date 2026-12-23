@@ -339,7 +339,7 @@
     "id": "memory",
     "heading": "Memory Commands",
     "text": "One rule for the memory knobs. Finding it → --trigger (a phrase that helps task-shaped recall find a recipe). Fencing it → --applies-when (conditions that demote or hide a memory outside its context). Owning it →…",
-    "body": "One rule for the memory knobs. Finding it → --trigger (a phrase that helps task-shaped recall find a recipe). Fencing it → --applies-when (conditions that demote or hide a memory outside its context). Owning it → --scope / --project / --visibility (whose memory it is and who may see it). Replacing it → --supersedes (archive the old claim with lineage; accepts the memory name or its title). Aging it → --review-after / --expires-at . When in doubt, save with none of them — every knob can be added later through review. lnk remember Save a local agent memory. Strong duplicates and likely conflicts are refused unless explicitly allowed. lnk recall Search local memories with recall readiness, project-aware filtering, type filters, and --as-of temporal recall. lnk recipes List saved procedure memories with their triggers and first steps. lnk explain-memory Show provenance, lifecycle, graph links, review issues, and recall readiness. lnk update-memory Merge new text into an existing memory and reset review state. lnk archive-memory Reversibly hide a stale or wrong memory from default recall. lnk forget-memory Permanently delete a memory after explicit confirmation."
+    "body": "One rule for the memory knobs. Finding it → --trigger (a phrase that helps task-shaped recall find a recipe). Fencing it → --applies-when (conditions that demote or hide a memory outside its context). Owning it → --scope / --project / --visibility (whose memory it is and who may see it). Replacing it → --supersedes (archive the old claim with lineage; accepts the memory name or its title). Aging it → --review-after / --expires-at . When in doubt, save with none of them — every knob can be added later through review. lnk remember Save a local agent memory. Strong duplicates and likely conflicts are refused unless explicitly allowed. lnk recall Search local memories with recall readiness, project-aware filtering, type filters, and --as-of temporal recall. lnk recipes List saved procedure memories with their triggers and first steps. lnk explain-memory Show provenance, lifecycle, graph links, review issues, and recall readiness. lnk update-memory Merge new text into an existing memory and reset review state. lnk archive-memory Reversibly hide a stale or wrong memory from default recall. lnk forget-memory Permanently delete a memory after explicit confirmation, along with its name in the log, receipts and caches. Lists copies left for you to clear, such as backups."
    },
    {
     "id": "memory",
@@ -386,8 +386,8 @@
    {
     "id": "memory",
     "heading": "lnk forget-memory",
-    "text": "Permanently delete a memory after explicit confirmation.",
-    "body": "Permanently delete a memory after explicit confirmation.",
+    "text": "Permanently delete a memory after explicit confirmation, along with its name in the log, receipts and caches. Lists copies left for you to clear, such as backups.",
+    "body": "Permanently delete a memory after explicit confirmation, along with its name in the log, receipts and caches. Lists copies left for you to clear, such as backups.",
     "under": "Memory Commands"
    },
    {

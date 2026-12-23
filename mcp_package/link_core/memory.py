@@ -1936,13 +1936,20 @@ def forget_memory_page(
         [str(record.get("title") or ""), str(record.get("name") or "")],
         timestamp,
         "Forgot a memory; its title is removed from past log entries.",
+        page=page_path.stem,
     )
+    from .forget import drop_cached_copies, remaining_copies
+    from .usage import forget_in_usage
+
+    forget_in_usage(wiki_dir.parent, page_path.stem)
+    drop_cached_copies(wiki_dir.parent, page_path.stem)
     payload.update({
         "forgotten": True,
         "confirmation_required": False,
         "index_updated": index_updated,
         "backlinks_rebuilt": bool(backlinks_rebuilt),
         "log_redaction": redaction,
+        "remaining_copies": remaining_copies(wiki_dir.parent, record),
     })
     return payload
 

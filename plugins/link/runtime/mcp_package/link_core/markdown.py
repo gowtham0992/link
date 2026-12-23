@@ -30,6 +30,8 @@ def inline_markdown(text: str, page_href: Callable[[str], str] = default_page_hr
         inner = html.unescape(match.group(1))
         target, label = (inner.split("|", 1) if "|" in inner else (inner, inner))
         href = html.escape(page_href(target), quote=True)
+        if not href:  # not a page: brackets someone wrote, such as `[[ -f file ]]`
+            return _stash(match.group(0))  # escaped above
         return _stash(f'<a href="{href}">{html.escape(label.strip())}</a>')
 
     def _markdown_link(match: re.Match[str]) -> str:

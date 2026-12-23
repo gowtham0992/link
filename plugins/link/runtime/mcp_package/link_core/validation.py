@@ -205,7 +205,9 @@ def validate_wiki(wiki_dir: Path, *, strict: bool = False) -> dict[str, Any]:
             if not _has_section(body, section):
                 findings.append(_finding("error", "missing_required_section", rel, f"Missing required section: ## {section}"))
 
-        for match in WIKILINK_RE.finditer(body):
+        # A memory holds the person's own words: `[[ -f file ]]`, `[[nodiscard]]`
+        # or `[[:space:]]` in one is code, not a link to a page.
+        for match in WIKILINK_RE.finditer(body) if expected_type != "memory" else ():
             target = match.group(1).strip().lower()
             if target and target not in stems:
                 findings.append(_finding("error", "dead_wikilink", rel, f"Dead wikilink: [[{target}]]"))

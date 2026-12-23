@@ -941,8 +941,10 @@ def _create_raw_source_payload(payload: dict[str, object]) -> tuple[dict[str, ob
 # Parsing
 # ---------------------------------------------------------------------------
 
-def _md_to_html(md):
-    return _core_markdown_to_html(md, page_href=_page_href)
+def _md_to_html(md, *, own_words: bool = False):
+    """`own_words`: a memory's text, where `[[nodiscard]]` is a link only if there is such a page."""
+    return _core_markdown_to_html(
+        md, page_href=(lambda name: _page_href(name) if _find_page(name) else "") if own_words else _page_href)
 
 
 # ---------------------------------------------------------------------------
@@ -1015,7 +1017,7 @@ def _render_more():
 def _render_page(page_path):
     text = page_path.read_text(encoding="utf-8", errors="replace")
     meta, body = _parse_frontmatter(text)
-    body_html = _md_to_html(body)
+    body_html = _md_to_html(body, own_words=page_path.parent == WIKI_DIR / "memories")
 
     title = meta.get("title", "")
     if not title:
@@ -1218,7 +1220,7 @@ def _render_explain_memory(identifier: str):
         return _layout("Memory Explanation", f'<h1>Memory not found</h1><p>{html.escape(str(exc))}</p>')
     return _core_render_memory_explanation_page(
         explanation,
-        body_html=_md_to_html(str(explanation.get("body") or "")),
+        body_html=_md_to_html(str(explanation.get("body") or ""), own_words=True),
         layout=_layout,
     )
 

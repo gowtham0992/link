@@ -365,6 +365,8 @@ def render_forget_memory_text(result: Mapping[str, object], *, identifier: str, 
         f"Title: {result['title']}",
         f"Deleted: {result['path']}",
         f"Backlinks rebuilt: {'yes' if result.get('backlinks_rebuilt') else 'no'}",
+        *(["", "Copies may remain in:"] if result.get("remaining_copies") else []),
+        *(f"  {place}" for place in _string_list(result.get("remaining_copies"))),
     ])
 
 

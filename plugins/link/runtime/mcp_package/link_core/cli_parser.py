@@ -705,7 +705,7 @@ def build_cli_parser(
     verify_mcp_cmd.add_argument("--python", default=None, help="Python executable to verify")
 
     connect_cmd = sub.add_parser("connect", help="print or write MCP config for a local agent")
-    connect_cmd.add_argument("agent", help="agent to connect: codex, kiro, claude-code, cursor, antigravity, windsurf, zed, vscode, copilot")
+    connect_cmd.add_argument("agent", help="agent to connect: claude-code, codex, cursor, opencode, antigravity, gemini, copilot, vscode, windsurf, kiro, zed")
     connect_cmd.add_argument("target", nargs="?", default=".")
     connect_cmd.add_argument("--write", action="store_true", help="update the detected agent config file")
     connect_cmd.add_argument("--config", default=None, help="override the agent config file path")
@@ -735,7 +735,7 @@ def build_cli_parser(
     disconnect_cmd = sub.add_parser(
         "disconnect", help="remove Link's MCP entry and session hooks from a local agent (preview unless --write)",
     )
-    disconnect_cmd.add_argument("agent", help="agent to disconnect: codex, kiro, claude-code, cursor, antigravity, windsurf, zed, vscode, copilot")
+    disconnect_cmd.add_argument("agent", help="agent to disconnect: claude-code, codex, cursor, opencode, antigravity, gemini, copilot, vscode, windsurf, kiro, zed")
     disconnect_cmd.add_argument("--write", action="store_true", help="actually edit the agent's config files")
     disconnect_cmd.add_argument("--config", default=None, help="override the agent config file path")
     disconnect_cmd.add_argument("--hooks-settings", default=None, dest="hooks_settings",

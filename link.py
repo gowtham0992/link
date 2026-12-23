@@ -332,6 +332,7 @@ from link_core.tool_hooks import (
     wrap_for_delivery as _core_wrap_for_delivery,
 )
 from link_core.usage import (
+    FORGOTTEN as _core_forgotten,
     load_usage as _core_load_usage,
     record_delivery as _core_record_delivery,
     memory_receipts as _core_memory_receipts,
@@ -500,7 +501,7 @@ def _missing_wiki_error(wiki_dir: Path) -> int:
     print(
         "Point Link at your workspace (for example: "
         f"{_display_command(['lnk', 'status', str(Path.home() / 'link')])}) "
-        f"or create one here with {_display_command(['lnk', 'init', '.'])}.",
+        f"or create one here: {_display_command(['lnk', 'init', '.'])}",
         file=sys.stderr,
     )
     return 1
@@ -2023,6 +2024,9 @@ def receipt(target: Path, *, sessions: int = 3, json_output: bool = False) -> in
         if used_list:
             lines.append("  Memories your agent was given:")
             for used in used_list:  # type: ignore[union-attr]
+                if used["name"] == _core_forgotten:
+                    lines.append(f"    - a memory you have since forgotten x{used['times']}")
+                    continue
                 label = used.get("title") or used.get("name")
                 gone = "" if used.get("exists") else " (no longer in the store)"
                 lines.append(f"    - {label} [{used['name']}] x{used['times']}{gone}")
@@ -4784,7 +4788,7 @@ def handoffs(target: Path, *, clear: str | None = None, json_output: bool = Fals
         return 0
     if not pending:
         _print_text("No pending handoffs. Write one before switching agents: "
-                    + _display_command(["lnk", "handoff", "'where I left off'", str(root)]))
+                    + _display_command(["lnk", "handoff", "where I left off", str(root)]))
         return 0
     _print_text(f"Pending handoffs ({len(pending)}):\n")
     for item in pending:
@@ -5868,6 +5872,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
         return 2
+    except BrokenPipeError:  # `lnk ... | head`: the reader has what it wanted
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+    except OSError as exc:  # a read-only folder, a full disk: say which, not a traceback
+        print(f"Link could not finish: {exc.strerror or exc}{f': {exc.filename}' if exc.filename else ''}", file=sys.stderr)
+        return 1
     finally:
         _core_set_link_command_override(None)
 

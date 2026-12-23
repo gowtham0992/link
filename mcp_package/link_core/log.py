@@ -172,11 +172,20 @@ def _first_previous_hash(text: str) -> str:
     return LOG_GENESIS_HASH
 
 
+# Entries headed by the title of the memory they are about.
+_TITLED_OPERATIONS = {
+    "remember", "update-memory", "review-memory", "archive-memory", "restore-memory", "set-memory-enforce",
+    "set-memory-visibility",
+}
+
+
 def redact_log_references(
     wiki_dir: Path,
     needles: list[str],
     timestamp: str,
     reason: str,
+    *,
+    page: str = "",
 ) -> dict[str, object]:
     """Replace needle text in past log entries and re-anchor the hash chain.
 
@@ -187,7 +196,8 @@ def redact_log_references(
     the re-anchor. Each file is replaced atomically under the log's lock,
     so a hook appending at the same moment can neither be lost nor
     interleave. Needles shorter than 6 characters are ignored to avoid
-    mangling unrelated text.
+    mangling unrelated text. `page` is the forgotten memory's page name: the
+    titles it had before it was edited are found through it and go too.
     """
     log_path = wiki_dir / "log.md"
     safe_needles = [_one_line(n) for n in needles if isinstance(n, str) and len(n.strip()) >= 6]
@@ -197,6 +207,11 @@ def redact_log_references(
     with file_lock(log_path):
         family = _log_family(log_path)
         texts = {path: path.read_text(encoding="utf-8", errors="replace") for path in family}
+        if page:
+            safe_needles += [title for text in texts.values() for title in _titles_of_page(text, page)
+                             if len(title) >= 6 and title not in safe_needles]
+        # Longest first, so a title that contains another is replaced whole.
+        safe_needles = sorted(dict.fromkeys(safe_needles), key=len, reverse=True)
         for path, text in texts.items():
             for needle in safe_needles:
                 if needle in text:
@@ -222,6 +237,17 @@ def redact_log_references(
         ],
     )
     return {"redacted_entries": touched, "rechained": True}
+
+
+def _titles_of_page(text: str, page: str) -> list[str]:
+    """Every title the log gave this memory page: the heading of each entry about it."""
+    about = re.compile(rf"(?:^|[\s/`])memories/{re.escape(page)}\.md(?:$|[\s`,;])")
+    titles = []
+    for heading, details in _parse_log_text(text)[1]:
+        operation, found, title = heading.partition("] ")[2].partition(" | ")
+        if found and operation.strip() in _TITLED_OPERATIONS and any(about.search(line) for line in details):
+            titles.append(title.strip())
+    return titles
 
 
 def _parse_log_text(text: str) -> tuple[list[str], list[tuple[str, tuple[str, ...]]]]:
