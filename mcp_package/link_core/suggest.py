@@ -45,13 +45,32 @@ def normalize_quote(text: str) -> str:
     return flat.strip(" \"'`.!,;:")
 
 
+# "dont use the big model" holds the words "use the big model", and says the opposite.
+_NEGATED_BEFORE_RE = re.compile(
+    r"\b(?:don'?t|do not|never|not|stop|quit|avoid|no longer|instead of|rather than|without|"
+    r"(?:is|are|was|do|does|did|can|could|should|would|wo|must|need)n'?t|cannot)(?: [\w'-]+)? $")
+
+
 def quote_found(quote: str, transcripts: Iterable[TranscriptSource]) -> bool:
-    """Whether the person typed these words, in one message."""
+    """Whether the person typed these words, in one message, and not to say the opposite."""
+    return find_quote(quote, transcripts) == "found"
+
+
+def find_quote(quote: str, transcripts: Iterable[TranscriptSource]) -> str:
+    """"found", "negated" (only with a "don't" or "never" left off its front), or ""."""
     wanted = normalize_quote(quote)
     if not wanted:
-        return False
+        return ""
     pattern = re.compile(rf"(?<!\w){re.escape(wanted)}(?!\w)")
-    return any(pattern.search(normalize_quote(turn)) for path in transcripts for turn in user_turns(path))
+    result = ""
+    for path in transcripts:
+        for turn in user_turns(path):
+            text = normalize_quote(turn)
+            for match in pattern.finditer(text):
+                if not _NEGATED_BEFORE_RE.search(text[:match.start()]):
+                    return "found"
+                result = "negated"
+    return result
 
 
 def _refused(reason: str, message: str, **extra: object) -> dict[str, object]:
@@ -89,8 +108,16 @@ def suggest_memory(
         return _refused("type", f"Unknown type: {memory_type}. Use one of: {', '.join(sorted(MEMORY_TYPES))}.")
 
     own = list(own_transcripts)
-    in_session = quote_found(quote, own)
-    found = in_session or quote_found(quote, recent_transcripts)
+    here = find_quote(quote, own)
+    elsewhere = "" if here == "found" else find_quote(quote, recent_transcripts)
+    in_session = here == "found"
+    found = in_session or elsewhere == "found"
+    if not found and "negated" in (here, elsewhere):
+        return _refused(
+            "cut-short",
+            "The user's sentence says not to: the quote leaves off the words before it. Quote the whole phrase, "
+            "and suggest what it says.",
+        )
     if not found and strict and own:
         return _refused(
             "not-said",

@@ -308,7 +308,7 @@ def write_session_capture(
         return value
 
     notes = redact(original_notes)
-    source_value = str(source or default_source).strip() or default_source
+    source_value = " ".join(str(source or "").split()) or default_source  # a label: one line
     source_value = redact(source_value)
     captured_at = timestamp or utc_timestamp()
     project_name = normalize_project(project)
@@ -420,8 +420,10 @@ def _embedded(text: str) -> str:
     A capture is split at its `## ` headings, and a message can hold one of
     its own: everything you said after "## Background" was lost, and an
     agent's reply holding "## Imported Memories" was read as a suggestion
-    you had been quoted on.
+    you had been quoted on. A bare carriage return is a line break to whoever
+    reads the file back, so it is one here too, before headings are looked for.
     """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     return _SECTION_HEADING_RE.sub(r"\\\1", text)
 
 
@@ -901,7 +903,13 @@ def redact_capture_file(
     replacement: str = "[redacted-secret]",
     max_capture_len: int | None = None,
 ) -> dict[str, object]:
-    """Redact secret-looking values from a saved raw capture."""
+    """Redact secret-looking values from a saved raw capture.
+
+    The replacement lands among words kept as the person's own, and an agent
+    can choose it, so it is a marker, never a sentence or a line break.
+    """
+    if not re.fullmatch(r"\S{1,40}", replacement):
+        raise ValueError("the replacement must be one word of at most 40 characters, such as [redacted-secret]")
     root = root.expanduser().resolve()
     capture_path = resolve_capture_file(root, capture, max_len=max_capture_len)
     if capture_path is None:

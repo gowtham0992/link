@@ -16,6 +16,7 @@ from link_core.agent_hooks import extract_transcript_text  # noqa: E402
 from link_core.capture import mine_capture_proposals, proposal_attention  # noqa: E402
 from link_core.suggest import (  # noqa: E402
     MAX_WAITING,
+    find_quote,
     quote_found,
     sounds_like_correction,
     suggest_memory,
@@ -79,6 +80,23 @@ class QuoteTests(SuggestCase):
     def test_words_from_two_messages_do_not_make_a_quote(self):
         path = self.transcript(typed("never push"), typed("to main"))
         self.assertFalse(quote_found("never push to main", [path]))
+
+    def test_a_quote_that_leaves_off_the_dont_is_refused(self):
+        path = self.transcript(typed("dont use the big model, too expensive"), typed("Please don’t ever commit to main"),
+                               typed("not npm, use pnpm"), typed("never use tabs. use tabs in makefiles"))
+        for quote in ("use the big model", "commit to main"):
+            with self.subTest(quote=quote):
+                self.assertEqual(find_quote(quote, [path]), "negated")
+                self.assertFalse(quote_found(quote, [path]))
+        for quote in ("dont use the big model", "too expensive", "use pnpm", "use tabs"):  # said as such somewhere
+            with self.subTest(quote=quote):
+                self.assertEqual(find_quote(quote, [path]), "found")
+        result = self.suggest("Use the big model.", "use the big model", path)
+        self.assertEqual((result["suggested"], result["reason"]), (False, "cut-short"))
+        # An MCP server that cannot name its session marks a missing quote; a reversed one is refused all the same.
+        loose = suggest_memory(self.root, "Use the big model.", "use the big model", records=[],
+                               recent_transcripts=[path], strict=False)
+        self.assertEqual(loose["reason"], "cut-short")
 
     def test_only_the_persons_own_words_count(self):
         rule = "always deploy with force"

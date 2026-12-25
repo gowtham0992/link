@@ -131,12 +131,20 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 - **A heading in a message no longer loses what follows it.** A capture was
   split at every line starting with `##`, so rules you typed after one were
   never proposed, and notes with headings were read only up to the first.
-  An agent's reply could also hold a heading Link uses and pass for a
-  suggestion with your words in it. Headings in what was said are now kept
-  apart from Link's own.
+  An agent's reply, or the label it gave its notes, could also hold a
+  heading Link uses and pass for your own words, or for a quote Link had
+  checked. Headings in what was said are now kept apart from Link's own.
 - **Notes an agent wrote are not "your own words".** Proposals from
   `lnk session-end` or `capture-session` notes could be marked routine. They
   now say "from session notes, not from messages you typed".
+- **A quote has to keep its "don't".** You typed "dont use the big model"; an
+  agent quoting "use the big model" passed the check, since you had typed
+  those words. Link now refuses it and asks for the whole phrase.
+- **Stored text cannot steer your terminal.** A memory from another agent's
+  store could hold an escape sequence that erased its own "look first" line in
+  the inbox. Control characters are now printed as text (`\x1b`).
+- **A redaction marker is one word.** `redact-capture --replacement` took any
+  text, so a sentence put there landed among the words kept as yours.
 - **Rules typed with a curly apostrophe, or behind a condition, are
   heard.** "We don’t use semicolons" (what macOS types) was missed, and so
   was "When writing SQL, always use CTEs".

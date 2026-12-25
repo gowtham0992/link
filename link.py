@@ -465,6 +465,7 @@ from link_core.version import (
 )
 from link_core.cli_style import (
     style_cli_text as _core_style_cli_text,
+    terminal_text as _core_terminal_text,
 )
 from link_core.status import (
     link_status as _core_link_status,
@@ -589,7 +590,7 @@ def _emit_json_or_text(
 
 
 def _print_text(text: object) -> None:
-    print(_core_style_cli_text(str(text)))
+    print(_core_style_cli_text(_core_terminal_text(str(text))))
 
 
 def _recent_memories(records: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -1403,9 +1404,9 @@ def _stale_instructions(target: Path, wiki_dir: Path, repo_dir: Path, *, json_ou
         where = f"{finding['file']}:{finding['line']}" if finding.get("line") else str(finding["file"])
         label = {"stale": "stale", "budget": "too long" if finding.get("severity") == "truncated" else "long",
                  "contradiction": "contradicts"}.get(str(finding["kind"]), str(finding["kind"]))
-        print(f"{where}  [{label}] {finding['reason']}")
+        print(_core_terminal_text(f"{where}  [{label}] {finding['reason']}"))
         if finding["kind"] == "contradiction":
-            print(f"    {finding.get('text', '')}\n    vs {finding.get('other_text', '')}")
+            print(_core_terminal_text(f"    {finding.get('text', '')}\n    vs {finding.get('other_text', '')}"))
     names = ", ".join(sorted({str(f["path"]) for f in files})[:6]) + (" ..." if len(files) > 6 else "")
     if not report["findings"]:
         print(f"No problems in {len(files)} instruction files ({names}).")
@@ -1467,7 +1468,7 @@ def compile_memories(
     else:
         if dry_run:
             diff = plan_diff(plan)
-            print(diff if diff else "No changes.")
+            print(_core_terminal_text(diff if diff else "No changes."))
         else:
             for change in changes:
                 print(f"{change['action']:7} {change['path']}")
@@ -1521,7 +1522,7 @@ def _stale_wiki(root: Path, *, json_output: bool) -> int:
         if label != current:
             print(f"\n{label}:")
             current = label
-        print(f"  {finding['page']}: {finding['evidence']}")
+        print(_core_terminal_text(f"  {finding['page']}: {finding['evidence']}"))
         if finding.get("other"):
             print(f"    and {finding['other']}")
     print("\nRe-read the changed sources and refresh the pages that cite them; nothing was rewritten.")
@@ -1702,7 +1703,7 @@ def _stale_imports(wiki_dir: Path, *, json_output: bool) -> int:
         if label != current:
             print(f"\n{label}:")
             current = label
-        print(f"  {finding['name']}: {finding['evidence']}")
+        print(_core_terminal_text(f"  {finding['name']}: {finding['evidence']}"))
         name = str(finding["name"])
         if finding.get("now"):
             print("    Replace it: " + _display_command(
@@ -1865,9 +1866,9 @@ def stale(target: Path, *, repo: Path = Path("."), json_output: bool = False, in
         }, indent=2, ensure_ascii=False))
         return 1 if flagged else 0
     for entry in flagged:
-        print(entry["name"] or entry["path"])
+        print(_core_terminal_text(entry["name"] or entry["path"]))
         for line in entry["lines"]:  # type: ignore[union-attr]
-            print(f"  {line}")
+            print(_core_terminal_text(f"  {line}"))
     if not flagged:
         print(f"No stale repository references in {checked} active memories ({repo_dir}).")
         return 0

@@ -15,6 +15,21 @@ RED = "\033[31m"
 CYAN = "\033[36m"
 
 
+# Control characters (but not line breaks and tabs), and the ones that reorder a line.
+# Joiners stay: emoji, Persian and Hindi are written with them.
+_STEERS_TERMINAL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+
+
+def terminal_text(text: str) -> str:
+    """Stored text as it can be shown: what would steer the terminal is written out.
+
+    A memory from another agent's store could hold an escape sequence that
+    erased its own "look first" line in the inbox.
+    """
+    return _STEERS_TERMINAL_RE.sub(
+        lambda match: f"\\x{ord(match[0]):02x}" if ord(match[0]) < 0x100 else f"\\u{ord(match[0]):04x}", text)
+
+
 def supports_color(stream: TextIO | None = None) -> bool:
     """Return whether human CLI output should include ANSI styling."""
     stream = stream or sys.stdout

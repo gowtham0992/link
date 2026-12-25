@@ -207,7 +207,7 @@ def redact_secret_values(text: str, replacement: str = "[redacted-secret]") -> t
     total = 0
     redacted = text
     for label, pattern in SECRET_VALUE_PATTERNS:
-        redacted, count = pattern.subn(replacement, redacted)
+        redacted, count = pattern.subn(lambda _match: replacement, redacted)  # as written: \1 is text here
         if count:
             labels.append(label)
             total += count
