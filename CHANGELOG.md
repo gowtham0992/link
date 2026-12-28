@@ -6,6 +6,8 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-28
+
 ### Added
 
 - **OpenCode.** `lnk setup` finds it and connects it. Link's MCP server goes
