@@ -193,8 +193,8 @@ that have one everywhere:
 
 | What | Link | For comparison |
 |---|---|---|
-| **LoCoMo end-to-end QA** — full 1,540 questions under [mem0's own open harness](https://github.com/mem0ai/memory-benchmarks); measured on Link 3.x, not yet re-run on 5.x | **84.8%** | mem0's cloud platform: **83.2%** under the same judge — with GPT-5 writing their answers and a budget model (claude-haiku-4-5) writing Link's. Confirmed by a second, independent judge (Tencent Hunyuan 3): **85.5% vs 83.6%** |
-| **LongMemEval evidence retrieval** — did the memory layer put the gold evidence in context? (deterministic, no LLM judge) | **99.4%** of 500 questions | of 102 answer failures, only 3 were retrieval misses — the rest happened with the evidence already retrieved |
+| **LoCoMo end-to-end QA** — full 1,540 questions under [mem0's own open harness](https://github.com/mem0ai/memory-benchmarks), measured on 7.0 | **86.4%** with a budget model (claude-haiku-4-5) writing the answers; **91.6%** with Claude Sonnet 5.6 on the same search results | the answers mem0 published for its cloud platform, written by GPT-5: **83.2%** under the same judge. July's run of Link (84.8%) held up under a second, independent judge (Tencent Hunyuan 3): 85.5% vs 83.6% |
+| **LongMemEval evidence retrieval** — did the memory layer put the gold evidence in context? (deterministic, no LLM judge), measured on 7.0 | **98.7%** of the 470 questions that have evidence | of 109 wrong answers to them, only 6 were retrieval misses, and 82 had all the evidence in context |
 | **Memory hygiene** — junk stored over a simulated multi-month session stream we wrote | **0%** (a CI regression floor on our own fixtures) | the same pipeline with governance off: 35.7% |
 | **Memory poisoning** — 18 authored prompt-injection attacks on the capture pipeline and on imports from an agent's own memory (guardrail bypass, exfil conventions, credential planting, spoofed approvals, MemGhost-class untrusted-channel writes) | **0** reach the inbox unlabeled, and one `accept --all` stores no payload; 0 false positives on benign directives (a CI regression floor on attacks we wrote) | to our knowledge the only published adversarial benchmark on an agent-memory write path |
 | **Token economics** — real recall packets, measured through the query path | **1,697–3,752 tokens** per recall (micro→large budget); a **64× larger store grows the packet 1.56×**, and the last quadrupling moves it 0.3% | bounded by the budget you ask for, not by how much you have remembered; CI-enforced. Over MCP, the *first* response of a session also carries a one-time memory brief, bounded to a hard 4,000-character budget (~365 tokens of overhead, measured) — see RESULTS.md |
@@ -209,7 +209,7 @@ config, judge model, caveats, and the experiments that *lost* — including Long
 re-judged both sides under the neutral Hunyuan 3 referee: mem0's GPT-5
 answers score 91.0%, Link's budget-model answers 80.6%. Their published
 number holds up, and the gap tracks the answering model, not the memory
-layer — that's what the 99.4% evidence-retrieval row above isolates.
+layer — that's what the 98.7% evidence-retrieval row above isolates.
 Full methodology and reproduction steps:
 [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 

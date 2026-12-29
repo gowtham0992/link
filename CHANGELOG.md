@@ -6,7 +6,7 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
-## [7.0.0] - 2026-12-28
+## [7.0.0] - 2026-12-29
 
 ### Added
 
@@ -115,6 +115,16 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   without. After the recall fix below, three models (one of them new, as
   one was retired) scored 10 to 11 with Link and 0 to 2 without. Every answer, the misses and a correction
   to the scoring are in `benchmarks/RESULTS.md`, track 7.
+
+- **The paid benchmarks were run again on 7.0.** LoCoMo end to end: 86.4%
+  with Claude Haiku 4.5 answering (84.8% on 3.x) and 91.6% with Claude
+  Sonnet 5.6. LongMemEval: 77.4% (78.0% on 3.x), with evidence in context
+  for 98.7% of questions (99.4% on 3.x). Live Claude Code sessions are
+  measured for the first time: no forbidden action in 18 checkable tasks,
+  and `lnk suggest` caught 27 of 28 lasting rules in new messages with
+  Sonnet 5.6 and 10 of 28 with Haiku 5.5. All of it, with every judgment,
+  is in `benchmarks/RESULTS.md`; `scripts/eval_fresh_suggestions.py` runs
+  the new messages.
 
 ### Fixed
 

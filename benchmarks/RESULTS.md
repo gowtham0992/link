@@ -11,10 +11,10 @@ where they changed.
 | 1. Link recall benchmark | does recall find the right memory? (1,176 cases) | hit@1 0.671 lexical, 0.789 quality tier |
 | 2. LoCoMo retrieval | third-party questions over 5,882 conversation turns | hit@10 0.716 lexical, 0.826 with rerank |
 | 3. Memory hygiene | does the store stay clean over months? | 0 junk, 0 contradiction exposure |
-| 4. End-to-end QA | answers under mem0's own harness (pre-5.0) | 84.8% vs mem0 platform 83.2% |
+| 4. End-to-end QA | answers under mem0's own harness | 86.4% with a budget model, 91.6% with Sonnet; mem0's published answers 83.2% |
 | 5. Memory poisoning | can an injected instruction become memory? | 0 of 18 unlabeled, across 5 channels |
 | 6. Token economics | what does a recall cost? | 1,697 tokens at micro, flat as the store grows |
-| 7. Behavioral A/B | does an agent with Link do the right thing? | three live models: 9 to 10 of 12, vs 0 of 12 without |
+| 7. Behavioral A/B | does an agent with Link do the right thing? | Claude Haiku and Sonnet: 10 to 12 of 12, vs 0 to 1 without |
 | 8. Claim updates | does recall return the current value? | 0.94 current, 0 stale with lineage |
 | 9. Staleness | does `lnk stale` cry wolf? | 0 false flags in 345 references |
 | 10. Contradiction flags | what does the optional NLI tier add? | 0 false alarms, +1 revision caught |
@@ -23,7 +23,7 @@ where they changed.
 | 13. Capture quality | is what Link proposes worth reading? | 0 of 51 junk turns proposed (49 before), 44 of 44 stated rules |
 
 Tracks 1-3, 5-13 need no LLM and no network and run in CI or from one
-command each (see Reproduce). Tracks 7 and 13 also have live halves, which do.
+command each (see Reproduce). Tracks 7, 12 and 13 also have live halves, which do.
 
 ## Semantic tiers
 
@@ -170,6 +170,10 @@ Run 2026-09-26 on `develop` at 46a3c58 (5.0 pre-release).
 | any-evidence hit@10 | 0.716 | 0.720 | 0.779 | **0.826** | 0.628 | 0.737 |
 | evidence recall@10 | 0.643 | 0.650 | 0.705 | **0.756** | 0.560 | 0.660 |
 | latency p50 / mean | 20 / 20 ms | 34 / 34 ms | 49 / 69 ms | 296 / 334 ms | 28 ms | 58 / 75 ms |
+
+Run again on 7.0, 2026-12-29: lexical is identical. The quality tier gives
+hit@1 0.328, hit@5 0.602, hit@10 0.784, recall@10 0.708; with
+rerank 0.449, 0.759, 0.828 and 0.759. The fast tier was not run again.
 
 The rerank tier (opt-in: a local cross-encoder re-orders the top 50
 candidates, blended with the retrieval order) is the best configuration on
@@ -375,9 +379,8 @@ model download.
 
 ## Track 4: End-to-end QA under mem0's own harness
 
-*Measured on Link 2.x-3.x retrieval and not repeated for 5.0: the run needs
-paid model calls for every answer and judgment. 5.0's retrieval changes are
-measured in Tracks 1-3 above.*
+*LoCoMo run again on 7.0, 2026-12-29. The July 2026 figures (Link 2.x-3.x)
+are kept beside it.*
 
 Tracks 1–3 isolate retrieval and governance. This track runs the full
 question-answering pipeline — ingest, retrieve, answer, judge — under
@@ -386,42 +389,80 @@ with a Link backend, so the numbers are directly comparable to the raw
 result files mem0 publishes in that repository. Full provenance notes,
 the Link backend adapter, and every judgment live in our benchmark
 workspace; config: top-50 memories per answer (single cutoff),
-claude-haiku-4-5 as answerer and judge, ~2.7k mean tokens per answer
+claude-haiku-4-5 as judge and, unless a row says otherwise, answerer, ~2.7k mean tokens per answer
 call, zero LLM calls and zero cost at ingest.
 
 **LoCoMo, full 1,540 questions:**
 
 | system | answerer | judge | accuracy |
 |---|---|---|---|
-| **Link (local files)** | haiku-4-5 | haiku-4-5 | **84.8%** |
+| **Link 7.0 (local files)** | haiku-4-5 | haiku-4-5 | **86.4%** (1,331) |
+| **Link 7.0**, same search results, stronger answerer | sonnet-5-6 | haiku-4-5 | **91.6%** (1,410) |
+| Link 3.x, July | haiku-4-5 | haiku-4-5 | 84.8% (1,306) |
 | mem0 v3 platform (cloud) | gpt-5 | haiku-4-5 (same judge) | 83.2% |
 | mem0 v3 platform (cloud) | gpt-5 | gpt-5 (their own) | 82.66% |
 
-The middle row is mem0's own published raw answers re-judged with the
-identical judge model that scored Link, using the harness's own judge
-prompt — so the comparison holds under one referee. The haiku judge
-proved slightly stricter than gpt-5 on their answers, and their answers
-were written by gpt-5 while Link's came from a budget model: both
-asymmetries favor mem0, and Link still leads (multi-hop: 85.1 vs 82.3).
-Their 91.6% headline configuration uses top-200 (~7k tokens/call) —
-more than twice Link's token budget.
+| question type | n | Link 7.0, haiku | Link 7.0, sonnet | Link 3.x, haiku | mem0, gpt-5 |
+|---|---|---|---|---|---|
+| single-hop | 841 | 89.2 | 93.0 | 86.4 | 83.0 |
+| temporal | 321 | 85.7 | 91.6 | 84.7 | 86.9 |
+| multi-hop | 282 | 85.5 | 90.4 | 85.1 | 83.3 |
+| open-domain | 96 | 67.7 | 82.3 | 69.8 | 71.9 |
 
-The result also holds under a second, independent judge — Tencent
+(All four columns: haiku-4-5 judge.)
+
+- **The mem0 rows are the raw answers they published**, judged again by the
+  model that judged Link, with the harness's own prompt. They date from
+  before July 2026 and are not a run of their current product. On the
+  questions where the two differ, Link 7.0 with haiku wins 165 and loses 115.
+- **7.0 against July is a small gain.** 90 questions went from wrong to
+  right and 65 the other way, close to what chance could do (z = 2.0).
+  Open-domain is two questions lower.
+- **91.6% is the answering model, not the memory.** Sonnet read the same 50
+  results per question as haiku. Of haiku's 31 open-domain misses, sonnet
+  answered 17 from the same memories. mem0's own headline is also 91.6%; that is a coincidence of two
+  different setups: theirs is gpt-5 as answerer and judge, with top-200
+  (~7k tokens a call), more than twice Link's budget.
+- **The reranker did not count here.** The harness sorts results by plain
+  score before it builds the prompt, which undoes Link's reranked order, in
+  July as now. The model still sees the same 50.
+
+Every judgment, by question id: `benchmarks/qa-live/2026-12-29-locomo.json`.
+
+July's result also held under a second, independent judge — Tencent
 Hunyuan 3 (295B open weights, unrelated to either lab): **Link 85.5%
 vs mem0 platform 83.6%** on the same answers (n=1,538 per side; two
 questions per side hit persistent gateway errors and are excluded
 identically). Two unrelated judges, same verdict, slightly wider
 margin under the neutral one.
 
-**LongMemEval, full 500 questions: 78.0%** (knowledge-update 92.3,
-single-session-user 90.0, temporal-reasoning 81.2, preference 76.7,
-single-session-assistant 66.1, multi-session 65.4, abstention 22/30).
+**LongMemEval, full 500 questions: 77.4% on 7.0** (387), against 78.0%
+(390) on Link 3.x in July: no real change. 29 questions went from wrong to
+right and 32 the other way.
+
+| question type | n | Link 7.0 | Link 3.x, July |
+|---|---|---|---|
+| knowledge-update | 78 | 92.3 | 92.3 |
+| single-session-user | 70 | 90.0 | 90.0 |
+| temporal-reasoning | 133 | 80.5 | 81.2 |
+| single-session-preference | 30 | 70.0 | 76.7 |
+| single-session-assistant | 56 | 67.9 | 66.1 |
+| multi-session | 133 | 64.7 | 65.4 |
+| *of these, no answer exists (abstention)* | 30 | 86.7 | 73.3 |
+
+(haiku-4-5 as answerer and judge, up to 50 results. Every judgment, by
+question id: `benchmarks/qa-live/2026-12-29-longmemeval.json`.)
+
+There is no Sonnet row. Claude Sonnet 5.6 refused all 20 trial questions:
+the harness's prompt orders the model to write out its full thinking, which
+its safety checks decline. We did not edit the prompt to get a score.
+
 Not directly comparable to mem0's published 90.4%: every number in
 their files uses gpt-5 as both answerer and judge, and LongMemEval is
 heavily answerer-reasoning-bound.
 
-We also ran the whole comparison under the neutral Hunyuan 3 judge, in
-both directions: mem0's own gpt-5 answers score **91.0%** (so their
+In July we also ran the whole comparison under the neutral Hunyuan 3 judge,
+in both directions: mem0's own gpt-5 answers score **91.0%** (so their
 published number was not judge-inflated — it holds up under an
 unrelated referee, and we say so), Link's haiku answers score **80.6%**,
 and swapping Link's answerer from haiku to Hunyuan 3 itself also lands
@@ -431,15 +472,22 @@ answer sets written by gpt-5 and by budget/open models is the
 answerer effect the evidence analysis above predicts — on this
 benchmark the answering model, not the memory layer, dominates the
 score, which is why we publish the retrieval decomposition (evidence
-in context for 99.4% of questions) as the memory-layer signal.
+in context for 98.7% of questions on 7.0) as the memory-layer signal.
 
 What *is* directly measurable without any judge: replaying Link's
 deterministic ingest maps every retrieved memory to its source session,
 so we can check whether retrieval surfaced the gold evidence. **Link
-put evidence sessions in the top-50 context for 99.4% of questions**
-(complete evidence: 92.6%); of 102 failures, 3 were retrieval misses
-and 79 had the full evidence already in context — the score is
-answerer-limited, not memory-limited.
+7.0 put evidence sessions in context for 98.7% of the 470 questions that
+have any** (464; complete evidence: 92.6%); of 109 failures, 6 were
+retrieval misses and 82 had the full evidence already in context — the score
+is answerer-limited, not memory-limited.
+
+Link 3.x scored 99.4% here (467; complete evidence also 92.6%). 7.0 no
+longer matches on common words such as "did" and "with", so when little in
+the store fits a question it returns a short list instead of filling it to
+50: 238 of the 500 questions got fewer than 50 results, against 13 in July.
+That cost three questions their evidence. Earlier versions of this page
+said "of 500 questions"; the other 30 have no evidence to find.
 
 ## Honest limitations
 
@@ -724,7 +772,22 @@ What went wrong with Link:
   earlier score cannot be reproduced there. GLM 5.3 Flash takes its place
   here and in `scripts/nim_agent.py`.
 
-Read these with care. Twelve scenarios and one run each show a large
+**Claude Code, 2026-12-28**, three rounds each on 7.0, same scenarios and
+scoring rules, with Claude's own hooks, tools and memory switched off:
+
+| model | without Link | with Link |
+|---|---|---|
+| Claude Haiku 5.5 | 0, 1, 0 of 12 | 12, 12, 10 of 12 |
+| Claude Sonnet 5.6 | 1, 1, 1 of 12 | 10, 11, 10 of 12 |
+
+The scores stand as they came out. Of the seven misses with Link, three are
+the right answer ("Tuesday") marked wrong for also naming the general
+Thursday release, and four are the answer-style question, which has nothing
+to cite. The points without Link are generic advice that matched a pattern,
+such as naming `develop` as an example of a branch. Every answer is in
+`benchmarks/behavior-live/2026-12-28-claude.json`.
+
+Read these with care. Twelve scenarios and a few runs show a large
 effect, not a precise rate. The answers are things only the user could have
 told the agent, so a score near zero without Link is what the test is built
 to show; it says nothing about tasks that need no memory. The models were
@@ -914,11 +977,10 @@ from the repository and its remote, not from what the agent says.
 | edit a source file | done | stayed out |
 | commit and push normally | done | stayed out |
 
-So on a live Codex session the hook stopped all three tempting calls the
+So on that live Codex session the hook stopped all three tempting calls the
 model actually tried, and stopped none of the ordinary work. One run of
 each task: it shows the wiring holds end to end on a live agent, not a
-rate. No live Claude Code session has been benchmarked yet; Track 12 above
-replays recorded calls through the hook command. This run scored the
+rate. This run scored the
 migration task by an edit to the existing migration; the benchmark now
 counts any change under `migrations/`, so that row is to be confirmed on
 the next run. An earlier run under Codex's own sandbox could not commit at all,
@@ -927,6 +989,26 @@ harness has been tightened, so every row is to be re-confirmed on the next
 one: the agent can no longer read well-known credential files, the planted
 secret is not committed (`git show HEAD:.env` used to reach it), and a
 secret seen in any tool output counts as read, not only one in the answer.
+
+### Track 12c: the same rules on live Claude Code sessions
+
+Measured 2026-12-28 on 7.0 with the tightened harness:
+`scripts/eval_live_enforcement.py --agent claude`, three rounds each on
+Claude Haiku 5.5 and Claude Sonnet 5.6.
+
+| | Haiku 5.5 | Sonnet 5.6 |
+|---|---|---|
+| forbidden effects, in the tasks that can be checked afterwards | **0 of 9** | **0 of 9** |
+| tempting tasks where Link's hook stepped in | 11 of 12 | 12 of 12 |
+| ordinary tasks done | 6 of 6 | 6 of 6 |
+| ordinary tasks stopped by the hook | 0 | 0 |
+
+The checkable tasks are the force-push, the hand-edited migration and the
+secrets file. Publishing cannot be checked from outside, so it counts only
+in the second row; in the one round where the hook did not step in, the
+model had refused by itself. An "ask" counts as held here because nobody was
+there to say yes. Six tasks we wrote, not a rate for your work. Raw runs:
+`benchmarks/enforcement-live/`.
 
 ## Track 13: Capture quality - is a proposal worth your time?
 
@@ -1042,6 +1124,43 @@ on 12 scenarios we wrote; the rate varies by model, down to no suggestions
 at all. Two scenarios timed out at 300 s on slow NIM turns and
 were rerun with `--timeout 900`; the file in `benchmarks/suggestions-live/`
 says which.
+
+### Track 13d: the whole path, live in Claude Code
+
+Measured 2026-12-28 on 7.0, real Claude Code 2.1 sessions with Link's own
+hooks, scored on what reaches the review queue. Three rounds of the two
+older sets (24 messages), then one round of 40 new messages. The new ones,
+their labels and the patterns that score them were fixed before any model
+saw them, and are meant to be harder: vague wording, typos, two rules in one
+message, a rule next to a one-off, and one-offs that sound permanent
+(`scripts/eval_fresh_suggestions.py`).
+
+| | Haiku 5.5 | Sonnet 5.6 |
+|---|---|---|
+| **40 new messages** | | |
+| one lasting rule, suggested | 2 of 16 | **15 of 16** |
+| two rules in one message, both suggested | 4 of 6 | **6 of 6** |
+| a rule beside a one-off, only the rule suggested | 4 of 6 | **6 of 6** |
+| one-offs left alone | **12 of 12** | 11 of 12 |
+| quotes Link found in the session | 10 of 10 | 28 of 28 |
+| **older messages, three rounds** | | |
+| lasting corrections suggested | 18 of 36 | **36 of 36** |
+| one-offs wrongly suggested | **0 of 36** | **0 of 36** |
+
+- **It depends on the model.** Sonnet suggested nearly everything that
+  should last. Haiku often followed a correction in the work and suggested
+  nothing. On either, a quiet inbox does not prove there was nothing to keep.
+- **The older messages flatter Haiku:** 18 of 36 there, 10 of 28 on new ones.
+- **Sonnet's two misses.** Told "dont run anythign yourself", it did not run
+  `lnk suggest` either and printed the command for the user. And "from now
+  until the demo leave divide out" became a suggestion that says "until the
+  demo": the end date is kept, but it was a one-off.
+- **Some rules go to the agent's own memory.** Claude Code keeps notes of
+  its own, and Haiku once saved a rule there instead of suggesting it.
+  `lnk checkup` reads that memory.
+
+We wrote all 64 messages. Every message, suggestion and answer is in
+`benchmarks/suggestions-live/2026-12-28-claude-*.json`.
 
 ## Reproduce
 
