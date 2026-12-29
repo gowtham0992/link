@@ -206,7 +206,7 @@ The zeros are regression floors: CI fails any change that breaks them, on
 fixtures we wrote, so they say the behaviour cannot silently regress - not
 that a stranger's data will score the same. Every number ships with its
 config, judge model, caveats, and the experiments that *lost* — including LongMemEval end-to-end, where we
-re-judged both sides under the neutral Hunyuan 3 referee: mem0's GPT-5
+re-judged both sides in July, on Link 3.x, under the neutral Hunyuan 3 referee: mem0's GPT-5
 answers score 91.0%, Link's budget-model answers 80.6%. Their published
 number holds up, and the gap tracks the answering model, not the memory
 layer — that's what the 98.7% evidence-retrieval row above isolates.
@@ -383,7 +383,7 @@ longer has — all running on the same reviewed `lnk` commands as the CLI.
 Pick the workspace in Settings; it defaults to `~/link`.
 
 <p align="center">
-  <img src="docs/assets/linkbar-tour.gif" alt="LinkBar cycling through its tabs: the review inbox showing the rule a memory will enforce before you approve it and the last session's receipt, the memory browser, and settings" width="424">
+  <img src="docs/assets/linkbar-tour.gif" alt="LinkBar switching between two tabs: the inbox, with a held force-push waiting for your OK, the rule a memory will enforce before you approve it, and the last session's receipt; and the memory browser, with one memory explained" width="380">
 </p>
 
 ```bash
