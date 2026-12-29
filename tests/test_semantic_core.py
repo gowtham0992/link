@@ -290,6 +290,66 @@ class RerankTierTests(unittest.TestCase):
         self.assertTrue(reranker is None or callable(reranker))
 
 
+class ModelFolderTests(unittest.TestCase):
+    """The ONNX models must not live in the temp folder, which the system empties."""
+
+    def _env(self, home, temp, **extra):
+        from unittest import mock
+        import os
+        keep = {k: v for k, v in os.environ.items() if k not in {"FASTEMBED_CACHE_PATH", "XDG_CACHE_HOME"}}
+        return (mock.patch.dict(os.environ, {**keep, **extra}, clear=True),
+                mock.patch("link_core.semantic.Path.home", return_value=Path(home)),
+                mock.patch("link_core.semantic.tempfile.gettempdir", return_value=str(temp)))
+
+    def _load(self, home, temp, allow_download, has=(), **extra):
+        from link_core.semantic import _load_fastembed
+        asked = []
+
+        def factory(name, cache_dir):
+            asked.append(Path(cache_dir))
+            if allow_download or Path(cache_dir) in has:
+                return "model"
+            raise ValueError("not there")
+
+        env, home_patch, temp_patch = self._env(home, temp, **extra)
+        with env, home_patch, temp_patch:
+            try:
+                return _load_fastembed(factory, "m", allow_download), asked
+            except (ValueError, RuntimeError):
+                return None, asked
+
+    def test_setup_downloads_outside_the_temp_folder(self):
+        with tempfile.TemporaryDirectory() as raw:
+            home, temp = Path(raw) / "home", Path(raw) / "tmp"
+            _model, asked = self._load(home, temp, True)
+            self.assertEqual(asked, [home / ".cache" / "link" / "models"])
+
+    def test_offline_load_finds_a_model_an_older_link_left_in_temp(self):
+        with tempfile.TemporaryDirectory() as raw:
+            home, temp = Path(raw) / "home", Path(raw) / "tmp"
+            kept, old = home / ".cache" / "link" / "models", temp / "fastembed_cache"
+            kept.mkdir(parents=True)
+            old.mkdir(parents=True)
+            self.assertEqual(self._load(home, temp, False, has=(old,)), ("model", [kept, old]))
+            self.assertEqual(self._load(home, temp, False, has=(kept, old)), ("model", [kept]))
+
+    def test_offline_load_without_a_model_creates_nothing(self):
+        with tempfile.TemporaryDirectory() as raw:
+            home, temp = Path(raw) / "home", Path(raw) / "tmp"
+            self.assertEqual(self._load(home, temp, False), (None, []))
+            self.assertFalse(home.exists() or temp.exists())
+
+    def test_a_folder_the_person_chose_wins(self):
+        with tempfile.TemporaryDirectory() as raw:
+            home, temp = Path(raw) / "home", Path(raw) / "tmp"
+            for name, value, expected in (
+                ("FASTEMBED_CACHE_PATH", Path(raw) / "mine", Path(raw) / "mine"),
+                ("XDG_CACHE_HOME", Path(raw) / "xdg", Path(raw) / "xdg" / "link" / "models"),
+            ):
+                with self.subTest(name):
+                    _model, asked = self._load(home, temp, True, **{name: str(value)})
+                    self.assertEqual(asked, [expected])
+
 
 if __name__ == "__main__":
     unittest.main()

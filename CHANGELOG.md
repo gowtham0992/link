@@ -118,6 +118,13 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **The better search models stay installed.** The models behind
+  `link-mcp[semantic-quality]` and the rerank tier were kept in the system
+  temp folder, which macOS and most Linux systems empty, so recall could go
+  back to word matching without saying so. `lnk semantic --setup` now keeps
+  them in `~/.cache/link/models` (`FASTEMBED_CACHE_PATH` still wins). A model
+  an older Link left in the temp folder is used while it is there. If
+  `lnk semantic` says "lexical only", run `lnk semantic --setup` once.
 - **A rule with quotes or a backslash in it now works.** `deny command:
   git commit -m "wip"*` or `ask write: **\secrets\*` was saved, reviewed
   and listed as in force, and never stopped anything: Link read the rule
