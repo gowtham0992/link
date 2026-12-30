@@ -101,7 +101,8 @@ class CompileTests(unittest.TestCase):
 
     def test_default_targets_are_agents_md_and_agents_already_here(self):
         plan = plan_compile(self.records(), self.repo)
-        self.assertEqual(sorted(plan.files), ["AGENTS.md"])
+        # AGENTS.md and .agents/skills are the shared locations every agent reads.
+        self.assertEqual(sorted(plan.files), [".agents/skills/cut-a-release/SKILL.md", "AGENTS.md"])
         (self.repo / ".cursor").mkdir()
         (self.repo / "CLAUDE.md").write_text("# Ours\n", encoding="utf-8")
         plan = plan_compile(self.records(), self.repo)

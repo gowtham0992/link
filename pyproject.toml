@@ -11,6 +11,7 @@ extend-exclude = [
     ".venv",
     "build",
     "dist",
+    "plugins",
     "raw",
     "wiki",
 ]

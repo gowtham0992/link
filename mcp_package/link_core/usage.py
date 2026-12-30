@@ -134,6 +134,26 @@ def record_delivery(root: Path, session: str, results: Mapping[str, str]) -> boo
         return False
 
 
+FORGOTTEN = "[forgotten memory]"
+
+
+def forget_in_usage(root: Path, name: str) -> None:
+    """Take a forgotten memory's name, which is its first sentence, out of the receipts."""
+    path = usage_path(root)
+    try:
+        if not path.exists():
+            return
+        with file_lock(path, timeout=LEDGER_LOCK_TIMEOUT_SECONDS):
+            events = load_usage(root)
+            for event in events:
+                names = event.get("memories")
+                if isinstance(names, list):
+                    event["memories"] = [FORGOTTEN if item == name else item for item in names]
+            atomic_write_text_unlocked(path, json.dumps({"schema": "link-usage-v1", "events": events}, indent=1) + "\n")
+    except (OSError, ValueError, TypeError):
+        return  # the page is gone either way; receipts are kept only on this machine
+
+
 def _append_event(root: Path, event: dict[str, object]) -> bool:
     try:
         path = usage_path(root)

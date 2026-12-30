@@ -27,7 +27,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Review & governance", (
         "memory-inbox", "review-memory", "explain-memory", "consolidate", "digest",
         "capture-inbox", "accept-capture", "delete-capture", "dedup-captures",
-        "redact-capture", "capture-session", "propose-memories", "update-memory",
+        "redact-capture", "capture-session", "suggest", "propose-memories", "update-memory",
         "archive-memory", "restore-memory", "forget-memory",
         "set-memory-visibility", "enforce", "approve", "memory-log", "memory-audit",
     )),
@@ -45,7 +45,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     )),
     ("Utilities", (
         "version", "benchmark", "wins", "receipt", "profile", "rebuild-index",
-        "rebuild-backlinks", "query-link", "stale", "folder",
+        "rebuild-backlinks", "query-link", "stale", "checkup", "folder",
     )),
 )
 
@@ -114,8 +114,8 @@ def build_cli_parser(
     proof_cmd.add_argument("--port", type=int, default=3000)
     proof_cmd.add_argument("--json", action="store_true", help="print machine-readable proof data")
 
-    import_cmd = sub.add_parser("import", help="bring memory home from other tools (claude-code, cursor, codex, kiro, or any text file) as reviewable proposals")
-    import_cmd.add_argument("import_source", metavar="source", choices=["claude-code", "cursor", "codex", "kiro", "file"], help="where to import from")
+    import_cmd = sub.add_parser("import", help="bring memory home from other tools (claude-code, claude-mem, cursor, codex, kiro, or any text file) as reviewable proposals")
+    import_cmd.add_argument("import_source", metavar="source", choices=["claude-code", "claude-mem", "cursor", "codex", "kiro", "file"], help="where to import from")
     import_cmd.add_argument("target", nargs="?", default=".")
     import_cmd.add_argument("--file", default=None, dest="import_file", help="path to a text/markdown file (required for source 'file'; e.g. ChatGPT memories pasted into a file)")
     import_cmd.add_argument("--project", default=None, help="project slug for the imported proposals")
@@ -338,6 +338,15 @@ def build_cli_parser(
     propose_cmd.add_argument("--project", default=None, help="project key for duplicate/conflict checks")
     propose_cmd.add_argument("--json", action="store_true", help="print machine-readable proposals")
 
+    suggest_cmd = sub.add_parser("suggest", help="suggest a memory for the user's review, quoting what they said; Link checks the quote")
+    suggest_cmd.add_argument("memory", help="the claim, in plain words the user would recognise")
+    suggest_cmd.add_argument("target", nargs="?", default=".")
+    suggest_cmd.add_argument("--quote", required=True, help="the user's exact words, as typed in this session")
+    suggest_cmd.add_argument("--type", dest="memory_type", default="preference", help="preference, decision, fact, procedure, project or note")
+    suggest_cmd.add_argument("--project", default="", help="the project it holds for; leave out when it holds everywhere")
+    suggest_cmd.add_argument("--title", default="", help="short title for the memory")
+    suggest_cmd.add_argument("--json", action="store_true", help="print machine-readable details")
+
     capture_cmd = sub.add_parser("capture-session", help="save session notes to raw/ and propose memories")
     capture_cmd.add_argument("source_input", help="text or path to a chat/session note")
     capture_cmd.add_argument("target", nargs="?", default=".")
@@ -367,6 +376,8 @@ def build_cli_parser(
     accept_capture_cmd.add_argument("target", nargs="?", default=".")
     accept_capture_cmd.add_argument("--index", type=int, default=1, help="1-based proposal index to accept")
     accept_capture_cmd.add_argument("--all", action="store_true", dest="accept_all", help="accept every proposal in this capture (duplicates, conflicts and injection-shaped proposals are skipped and reported)")
+    accept_capture_cmd.add_argument("--routine", action="store_true", help="accept only the routine proposals: standing rules you stated that contradict nothing you have approved. Anything an agent read elsewhere, or that conflicts with a memory, is left for a look of its own")
+    accept_capture_cmd.add_argument("--replace", action="store_true", help="when the proposal contradicts one memory, archive that memory with lineage and keep this one as the single live version")
     accept_capture_cmd.add_argument("--title", default=None, help="override accepted memory title")
     accept_capture_cmd.add_argument("--type", dest="memory_type", choices=MEMORY_TYPES, default=None)
     accept_capture_cmd.add_argument("--scope", choices=MEMORY_SCOPES, default=None)
@@ -507,7 +518,7 @@ def build_cli_parser(
         choices=list(HOOK_EMITS),
         default="text",
         help="the agent's answer format: text (Claude Code), cursor, codex, gemini, copilot, windsurf, kiro, "
-             "antigravity or devin",
+             "antigravity, devin or opencode",
     )
 
     semantic_cmd = sub.add_parser("semantic", help="show or set up optional local semantic recall")
@@ -620,6 +631,16 @@ def build_cli_parser(
     folder_cmd.add_argument("--trusted", default=None, metavar="FOLDER", help="trust this folder again")
     folder_cmd.add_argument("--json", action="store_true", help="machine-readable result")
 
+    checkup_cmd = sub.add_parser(
+        "checkup",
+        help="what your agents already remember here, and what is wrong with it (needs no setup, changes nothing)",
+    )
+    checkup_cmd.add_argument("--repo", default=".", help="repository to check (default: current directory)")
+    checkup_cmd.add_argument("--all", action="store_true", dest="every_project",
+                             help="also read Claude Code's memory for every other project on this machine")
+    checkup_cmd.add_argument("--limit", type=int, default=20, help="findings to print")
+    checkup_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+
     stale_cmd = sub.add_parser(
         "stale",
         help="list memories that name repository paths git no longer has",
@@ -654,8 +675,8 @@ def build_cli_parser(
     compile_cmd.add_argument(
         "--targets", default="",
         help="comma-separated: agents-md, claude-md, gemini-md, copilot, cursor-rules, claude-rules, "
-             "copilot-rules, windsurf, windsurf-rules, kiro, kiro-rules, claude-skills, or all "
-             "(default: AGENTS.md plus the agents this repository already has files for)",
+             "copilot-rules, windsurf, windsurf-rules, kiro, kiro-rules, agents-skills, claude-skills, or all "
+             "(default: AGENTS.md and .agents/skills, plus the agents this repository already has files for)",
     )
     compile_cmd.add_argument("--check", action="store_true",
                              help="write nothing; exit 1 when the files differ from the reviewed memories (for CI)")
@@ -684,7 +705,7 @@ def build_cli_parser(
     verify_mcp_cmd.add_argument("--python", default=None, help="Python executable to verify")
 
     connect_cmd = sub.add_parser("connect", help="print or write MCP config for a local agent")
-    connect_cmd.add_argument("agent", help="agent to connect: codex, kiro, claude-code, cursor, antigravity, windsurf, zed, vscode, copilot")
+    connect_cmd.add_argument("agent", help="agent to connect: claude-code, codex, cursor, opencode, antigravity, gemini, copilot, vscode, windsurf, kiro, zed")
     connect_cmd.add_argument("target", nargs="?", default=".")
     connect_cmd.add_argument("--write", action="store_true", help="update the detected agent config file")
     connect_cmd.add_argument("--config", default=None, help="override the agent config file path")
@@ -714,7 +735,7 @@ def build_cli_parser(
     disconnect_cmd = sub.add_parser(
         "disconnect", help="remove Link's MCP entry and session hooks from a local agent (preview unless --write)",
     )
-    disconnect_cmd.add_argument("agent", help="agent to disconnect: codex, kiro, claude-code, cursor, antigravity, windsurf, zed, vscode, copilot")
+    disconnect_cmd.add_argument("agent", help="agent to disconnect: claude-code, codex, cursor, opencode, antigravity, gemini, copilot, vscode, windsurf, kiro, zed")
     disconnect_cmd.add_argument("--write", action="store_true", help="actually edit the agent's config files")
     disconnect_cmd.add_argument("--config", default=None, help="override the agent config file path")
     disconnect_cmd.add_argument("--hooks-settings", default=None, dest="hooks_settings",
@@ -937,6 +958,11 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
             suggest=args.suggest,
             json_output=args.json,
         )
+    if command == "suggest":
+        return handlers["suggest"](
+            Path(args.target), args.memory, args.quote, memory_type=args.memory_type,
+            project=args.project, title=args.title, json_output=args.json,
+        )
     if command == "propose-memories":
         return handlers["propose-memories"](
             Path(args.target),
@@ -986,6 +1012,8 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
             allow_conflict=args.allow_conflict,
             accept_all=args.accept_all,
             keep_pending=bool(getattr(args, "keep_pending", False)),
+            routine=bool(getattr(args, "routine", False)),
+            replace=bool(getattr(args, "replace", False)),
             json_output=args.json,
         )
     if command == "redact-capture":
@@ -1144,6 +1172,9 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
     if command == "folder":
         return handlers["folder"](Path(args.target), untrusted=args.untrusted, trusted=args.trusted,
                                   json_output=bool(args.json))
+    if command == "checkup":
+        return handlers["checkup"](Path(args.repo), every_project=bool(args.every_project), limit=int(args.limit),
+                                   json_output=bool(args.json))
     if command == "stale":
         return handlers["stale"](Path(args.target), repo=Path(args.repo), json_output=bool(args.json),
                                  instructions=bool(args.instructions), wiki=bool(args.wiki),

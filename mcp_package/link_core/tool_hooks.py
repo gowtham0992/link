@@ -28,6 +28,7 @@ from __future__ import annotations
 import fnmatch
 import functools
 import hashlib
+import contextlib
 import json
 import os
 import re
@@ -54,7 +55,7 @@ from .tool_events import EMITS, HookReply, call_binding, call_content, can_ask, 
 # index needs none of memory.py, provenance.py, the rule parser or the file
 # writers. (link_hook.py says why that matters.)
 
-HOOK_INDEX_VERSION = 2
+HOOK_INDEX_VERSION = 3  # 3: rules holding a quote or a backslash are read as written
 # At most this many anchored memories per touched file, each on one line:
 # a reminder, not a second brief.
 MAX_TOUCH_REMINDERS = 3
@@ -251,11 +252,30 @@ def _path_matches(pattern: str, file_path: str, repo_root: Path | None, base: Pa
     return False
 
 
-# Link's own commands that approve, clear, retire or rewrite a memory: with a
-# rule active, an agent running them from the shell is asking the person.
-# Link's commands that turn rules on or off, or let a held call through.
+# Link's own commands that approve, clear, retire, bring back, share or
+# rewrite a memory, turn rules on or off, or let a held call through: an
+# agent running them from the shell is asking the person.
 GOVERNANCE_COMMANDS = {
-    "review-memory", "accept-capture", "enforce", "archive-memory", "forget-memory", "update-memory", "restore-backup", "approve",
+    "review-memory", "accept-capture", "enforce", "archive-memory", "restore-memory", "forget-memory", "update-memory",
+    "set-memory-visibility", "restore-backup", "approve",
+}
+# Commands that take a question or a claim: `lnk recall enforce` only asks about it.
+_TEXT_COMMANDS = {"recall", "query", "brief", "search", "suggest", "explain-memory", "remember"}
+# The same changes through Link's MCP server, by tool and (for the two tools that take one) action.
+# As Claude Code and Codex name them, from Link's Claude Code plugin, and as OpenCode does.
+_MCP_TOOL = re.compile(r"(?:mcp__(?:plugin_link_)?link__|link_)(\w+)")
+# How the review step (approving, changing or deleting a memory) is put to the person.
+_REVIEW_TITLE = "Only the person approves, changes or deletes a memory"
+_REVIEW_ASK = " If they say yes here, go ahead; otherwise leave it."
+_REVIEW_RULE = "Link's review step"
+_MCP_GOVERNANCE_TOOLS = {
+    "review_memory", "accept_capture", "archive_memory", "restore_memory", "forget_memory", "update_memory",
+    "set_memory_visibility",
+}
+_MCP_GOVERNANCE_ACTIONS = {
+    "review": {"reviewed", "review", "mark_reviewed", "archive", "restore", "forget"},
+    "admin": {"accept_capture", "update_memory", "set_visibility", "set_memory_visibility", "set_enforce",
+              "set_memory_enforce"},
 }
 # Every way Link's CLI is started: the launcher, the script (checkout or
 # workspace copy), the pip module, the package name pipx and uv know.
@@ -264,7 +284,8 @@ _LINK_MODULES = {"link_cli", "link_mcp", "link_core"}
 # The viewer's endpoints for the same changes: `curl localhost:3000/api/archive-memory`
 # is the governance command by another road. (The viewer refuses them for a
 # memory that carries rules; this asks before the request is even sent.)
-_VIEWER_GOVERNANCE = re.compile(r"/api/(?:review|archive|restore|update|forget)-memory(?![\w-])", re.IGNORECASE)
+_VIEWER_GOVERNANCE = re.compile(
+    r"/api/(?:(?:review|archive|restore|update|forget)-memory|set-memory-visibility)(?![\w-])", re.IGNORECASE)
 
 
 def _link_program_at(words: list[str]) -> int | None:
@@ -293,7 +314,8 @@ def is_link_governance(words: list[str]) -> bool:
     if any(_VIEWER_GOVERNANCE.search(word) for word in words):
         return True
     link_at = _link_program_at(words)
-    if link_at is not None and _changes_folder_trust(words[link_at + 1:]):
+    if link_at is not None and (
+            _changes_folder_trust(words[link_at + 1:]) or _replaces_a_memory(words[link_at + 1:])):
         return True
     if link_at is not None:
         for word in words[link_at + 1:]:
@@ -319,6 +341,27 @@ def is_link_governance(words: list[str]) -> bool:
     return False
 
 
+def is_mcp_governance(event: Mapping[str, object]) -> bool:
+    """The same changes asked of Link's MCP server: `review` with action "archive", `remember` with `supersedes`..."""
+    match = _MCP_TOOL.fullmatch(str(event.get("tool_name") or ""))
+    if not match:
+        return False
+    tool, given = match.group(1), event.get("tool_input")
+    arguments = given if isinstance(given, Mapping) else {}
+    if tool in {"remember", "remember_memory"}:
+        return bool(str(arguments.get("supersedes") or "").strip())
+    action = str(arguments.get("action") or "").strip().lower().replace("-", "_")
+    return tool in _MCP_GOVERNANCE_TOOLS or action in _MCP_GOVERNANCE_ACTIONS.get(tool, ())
+
+
+def _replaces_a_memory(arguments: list[str]) -> bool:
+    """`lnk remember "..." --supersedes old-name` archives the old memory."""
+    if "remember" not in arguments[:1]:
+        return False
+    names = [word.partition("=")[0] for word in arguments if word.startswith("--")]
+    return any(len(name) > 3 and "--supersedes".startswith(name) for name in names)
+
+
 def _changes_folder_trust(arguments: list[str]) -> bool:
     """`lnk folder --trusted X` or `--untrusted X` (plain `lnk folder` only lists).
 
@@ -334,6 +377,8 @@ def _changes_folder_trust(arguments: list[str]) -> bool:
 
 def _only_reads_governance(arguments: list[str]) -> bool:
     """`lnk approve` with no id lists the held calls; `lnk enforce x --suggest` only shows rules."""
+    if arguments[:1] and arguments[0] in _TEXT_COMMANDS:
+        return True
     options = [word for word in arguments if word.startswith("-")]
     operands = [word for word in arguments if not word.startswith("-")]
     if "--" in arguments:
@@ -370,7 +415,9 @@ def _names_root(text: str, roots: Iterable[Path], *, tree: bool = False) -> bool
     folded = _fold(text)
     for root in roots:
         tail = _fold(_tail(root))
-        if tail in folded or (tree and re.search(rf"(?:^|/){re.escape(tail.split('/')[0])}/?$", folded)):
+        # `$DATA/raw` is a common folder name, so for captures only the whole tail counts.
+        above = tree and root.name != "memory-captures"
+        if tail in folded or (above and re.search(rf"(?:^|/){re.escape(tail.split('/')[0])}/?$", folded)):
             return True
     return False
 
@@ -515,6 +562,7 @@ def evaluate_tool_call(
     repo_root: Path | None = None,
     context_path: str | None = None,
     protected: Iterable[Path] = (),
+    guard_review: bool = False,
 ) -> dict[str, object] | None:
     """The decision for a tool call under the reviewed rules, or None to stay out of the way.
 
@@ -523,6 +571,8 @@ def evaluate_tool_call(
     and write, so path rules hold for `cat .env` and `> migrations/x.sql` too.
     While any rule is active, writing Link's own memory files from a tool
     asks first: editing a rule out by hand would skip the review it needs.
+    `guard_review` asks for that, and for Link's approval commands, with no
+    rule saved at all (_review_step_decision).
     """
     calls = tool_calls(event)
     if not calls:
@@ -583,8 +633,11 @@ def evaluate_tool_call(
         pattern = str(rule.get("pattern") or "")
         hit = False
         if rule_kind == "command":
+            # A command is compared as the shell passes it on, its quotes gone,
+            # so the ones typed into a rule (`git commit -m "wip"*`) go too.
             wanted = " ".join(pattern.split())
-            hit = any(fnmatch.fnmatchcase(form, wanted) for form in forms)
+            spellings = {wanted, " ".join(re.sub(r"[\"']", "", wanted).split())}
+            hit = any(fnmatch.fnmatchcase(form, spelling) for form in forms for spelling in spellings if spelling)
         elif rule_kind in {"write", "read"}:
             targets = writes if rule_kind == "write" else reads
             hit = any(in_time() and _path_matches(pattern, target, repo_root, base, tree=target in trees)
@@ -596,9 +649,11 @@ def evaluate_tool_call(
     # rule change or a memory edit through with it.
     roots = list(protected)
     guards: list[Mapping[str, object]] = []
-    if rules and any(is_link_governance(words) for words in commands):
+    grants = any("approve" in words or "folder" in words for words in commands)  # only read when a guard fires
+    if (rules or guard_review) and any(is_link_governance(words) for words in commands):
         guards.append({
-            "name": "link-governance", "title": "Only the person approves, clears or retires rules",
+            "name": "link-governance", "title": "Only the person approves, clears or retires rules" if rules
+            else _REVIEW_TITLE,
             "action": "ask", "kind": "command", "pattern": "lnk review-memory|enforce|archive-memory|approve|...",
         })
     # A path Link resolved, under its files, is a definite write; a path through a variable it cannot
@@ -607,9 +662,13 @@ def evaluate_tool_call(
     # that through once.
     resolved = [target for target in writes if "$" not in target and "`" not in target]
     unresolved = [target for target in writes if "$" in target or "`" in target]
-    if rules and roots and any(in_time() and _under(target, roots, base, tree=target in trees) for target in resolved):
+    if (rules or guard_review) and roots and any(
+            in_time() and _under(target, roots, base, tree=target in trees) for target in resolved):
+        own = [path for path in roots if path.name in {".link-cache", UNTRUSTED_FOLDERS_FILE}]
+        grants = grants or any(_under(target, own, base, tree=target in trees) for target in resolved)
         guards.append({
-            "name": "link-memory-files", "title": "Link memory and approval files change only through Link",
+            "name": "link-memory-files", "title": "Link memory and approval files change only through Link" if rules
+            else "Link's memory, inbox and approval files change through Link, not by hand",
             "action": "ask", "kind": "write", "pattern": "<Link memories and .link-cache>/**",
         })
     # A command Link cannot read (`eval "$c"`, an encoded PowerShell command)
@@ -643,18 +702,23 @@ def evaluate_tool_call(
         f"Link: this {rule_kind} {verb} under a reviewed memory - \"{first.get('title')}\" ({first.get('name')}), "
         f"rule \"{first.get('action')} {rule_kind}: {first.get('pattern')}\"."
     )
+    if not rules:  # no memory carries a rule: this is the review step itself
+        reason = f"Link: {first.get('title')}."
     if decision == "ask":
-        reason += " If the person approves, go ahead; otherwise follow the memory."
+        reason += " If the person approves, go ahead; otherwise follow the memory." if rules \
+            else _REVIEW_ASK
     else:
         reason += " Do not work around it; tell the person, who can edit the memory if it no longer holds."
     return {
         "decision": decision, "reason": reason, "memories": names, "kind": rule_kind,
         "calls": sorted(calls), "content": call_content(event), "binding": call_binding(event),
         "title": str(first.get("title") or ""),
-        "rule": f"{first.get('action')} {rule_kind}: {first.get('pattern')}",
-        # Only a user's ask rule can be let through once; a governance or
-        # Link-file guard is for the person to do themselves.
-        "approvable": decision == "ask" and not guards,
+        "rule": f"{first.get('action')} {rule_kind}: {first.get('pattern')}" if rules else _REVIEW_RULE,
+        # A user's ask rule can be let through once. With rules saved, a
+        # governance or Link-file guard is for the person to do themselves:
+        # the change may lift a rule. With none it is the change they agreed
+        # to in chat, except one that hands out approvals or trust.
+        "approvable": decision == "ask" and (not guards or (not rules and not grants)),
         "governance": bool(guards),
     }
 
@@ -848,6 +912,15 @@ def cached_repo_identity(link_root: Path, repo_root: Path) -> set[str]:
 TOOL_HOOK_EVENTS = ("pre-tool", "post-tool")
 
 
+def use_utf8_streams() -> None:
+    """Agents pipe hook events as UTF-8; Windows Python would read them in the system code page."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):  # already read from, or closed
+                reconfigure(encoding="utf-8", errors="replace")
+
+
 def read_hook_event(stream: object) -> dict[str, object]:
     """The agent's hook event JSON from stdin, or {} when none was piped in."""
     if stream is None or getattr(stream, "isatty", lambda: True)():
@@ -956,9 +1029,13 @@ def pre_tool_reply(target: Path, event: Mapping[str, object], *, project: str | 
     wiki_dir, root = _workspace(target)
     if not wiki_dir.exists():
         return render_reply(None, emit, event)
+    if is_mcp_governance(event):
+        # Link's MCP server refuses to touch a memory that carries rules; any
+        # other it would change on the agent's word alone.
+        return _ask_or_hold(_mcp_decision(event), root, event, emit)
     index = load_hook_index(wiki_dir, root)
     if not index.get("rules"):
-        return render_reply(None, emit, event)
+        return _ask_or_hold(_review_step_decision(index, event, wiki_dir, root), root, event, emit)
     project_dir, project_name = hook_project_dir(event), project or ""
     try:
         project_dir = project_dir or _target_dir(event)
@@ -966,7 +1043,7 @@ def pre_tool_reply(target: Path, event: Mapping[str, object], *, project: str | 
         project_name = project or (default_project_for_target(repo_root) if repo_root else "")
         decision = evaluate_tool_call(
             index, event, project=project_name, repo_root=repo_root, context_path=project_dir or None,
-            protected=[wiki_dir / "memories", root / ".link-cache", root / UNTRUSTED_FOLDERS_FILE],
+            protected=_link_files(wiki_dir, root),
         )
     except Exception as exc:  # with rules in force, a call Link failed to read is not let through unseen
         print(f"Link pre-tool hook could not read this call: {exc}", file=sys.stderr)
@@ -988,6 +1065,54 @@ def pre_tool_reply(target: Path, event: Mapping[str, object], *, project: str | 
     except Exception as exc:  # a receipt that cannot be written must not undo the decision
         print(f"Link could not record this decision: {exc}", file=sys.stderr)
     return render_reply(None if verdict == "approved" else decision, emit, event)
+
+
+def _link_files(wiki_dir: Path, root: Path) -> list[Path]:
+    """What changes only through Link: memories, the inbox (shown as your own words), approvals, folder trust."""
+    return [wiki_dir / "memories", root / "raw" / "memory-captures", root / ".link-cache", root / UNTRUSTED_FOLDERS_FILE]
+
+
+def _ask_or_hold(decision: dict[str, object] | None, root: Path, event: Mapping[str, object], emit: str) -> HookReply:
+    """The review step's question, put to the person: by the agent, or as a held call they approve once."""
+    if decision is None or can_ask(emit, event):
+        return render_reply(decision, emit, event)
+    held, verdict = _hold(decision, root, hook_project_dir(event), emit, _event_session(event))
+    return render_reply(None if verdict == "approved" else held, emit, event)
+
+
+def _mcp_decision(event: Mapping[str, object]) -> dict[str, object]:
+    """The review step for a change asked of Link's MCP server, shown and approved as the whole call."""
+    given = event.get("tool_input")
+    arguments = {str(key): value for key, value in given.items()} if isinstance(given, Mapping) else {}
+    match = _MCP_TOOL.fullmatch(str(event.get("tool_name") or ""))
+    lines = [f"{key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)}"
+             for key, value in arguments.items()]
+    return {
+        "decision": "ask", "reason": f"Link: {_REVIEW_TITLE}.{_REVIEW_ASK}", "title": _REVIEW_TITLE,
+        "rule": _REVIEW_RULE, "calls": [("mcp", f"Link {match.group(1) if match else ''}")], "content": "\n".join(lines),
+        "binding": json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str), "approvable": True,
+    }
+
+
+def _review_step_decision(index: Mapping[str, object], event: Mapping[str, object], wiki_dir: Path, root: Path
+                          ) -> dict[str, object] | None:
+    """With no rules saved: ask before an agent approves, changes or deletes a memory itself.
+
+    "Nothing is saved until you say yes" cannot rest on the agent's manners:
+    in an auto-approving session it could accept its own proposals unseen.
+    An agent that cannot put the question has the call held (_ask_or_hold).
+    The call is read as the shell will run it: a search for the command's
+    name would miss `acc''ept-capture` and `rm -rf` on a folder above.
+    """
+    try:
+        project_dir = hook_project_dir(event) or _target_dir(event)
+        return evaluate_tool_call(
+            index, event, project="", repo_root=None, context_path=project_dir or None,
+            protected=_link_files(wiki_dir, root), guard_review=True,
+        )
+    except Exception as exc:  # no rule is in force: an unreadable call goes ahead, as it always has
+        print(f"Link pre-tool hook could not read this call: {exc}", file=sys.stderr)
+        return None
 
 
 def _unreadable_call(event: Mapping[str, object]) -> dict[str, object]:
@@ -1133,6 +1258,7 @@ def fast_tool_hook(argv: list[str]) -> int | None:
         index += 1
     if emit not in EMITS:
         return None
+    use_utf8_streams()
     event = read_hook_event(sys.stdin)
     try:
         if event_name == "pre-tool":

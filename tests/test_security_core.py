@@ -37,6 +37,7 @@ class SecurityCoreTests(unittest.TestCase):
         text = "\n".join(
             [
                 "hf_" + "A" * 24,
+                "nvapi-" + "A1b-" * 8,
                 "npm_" + "b" * 24,
                 "vercel_" + "C" * 24,
                 "AccountKey=" + "D" * 48,
@@ -52,6 +53,7 @@ class SecurityCoreTests(unittest.TestCase):
         self.assertEqual(
             warnings,
             [
+                "NVIDIA API key",
                 "Hugging Face token",
                 "npm token",
                 "Vercel token",

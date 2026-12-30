@@ -49,6 +49,7 @@ SECRET_VALUE_PATTERNS = (
     ("OpenAI API key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b")),
     ("AWS access key", re.compile(r"\bA[SK]IA[0-9A-Z]{16}\b")),
+    ("NVIDIA API key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}")),
     ("PyPI token", re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")),
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b")),
@@ -58,6 +59,7 @@ SECRET_VALUE_PATTERNS = (
 
 OUTBOUND_NETWORK_CODE_SUFFIXES = {".py", ".sh"}
 OUTBOUND_NETWORK_ALLOWLIST = {
+    Path("scripts/nim_agent.py"),  # a benchmark adapter; not in the package or the plugin
     Path("scripts/smoke_http_viewer.py"),
 }
 OUTBOUND_NETWORK_PATTERNS = (
@@ -191,6 +193,11 @@ def check_version_consistency(findings: list[str]) -> str | None:
         "mcp_package/link_core/version.py": core_version,
         "mcp_package/server.json": server_version,
     }
+    claude_plugin = Path("plugins/link/.claude-plugin/plugin.json")
+    if claude_plugin.exists():
+        versions[str(claude_plugin)] = json.loads(claude_plugin.read_text(encoding="utf-8")).get("version")
+    if Path("plugin.json").exists():
+        versions["plugin.json"] = json.loads(Path("plugin.json").read_text(encoding="utf-8")).get("version")
     check_version_values(findings, versions, package_versions)
     return pyproject_version
 

@@ -130,11 +130,22 @@ def wiki_page_records(wiki_dir: Path) -> list[dict[str, object]]:
 
 
 def find_dead_links(wiki_dir: Path) -> list[str]:
+    """Links between compiled pages that lead nowhere.
+
+    Brackets in a memory are the person's own words (`[[ -f file ]]`,
+    `[[nodiscard]]`), so memories are not read for links, nor is the log,
+    which repeats their titles. An index line is `- [[page]] - summary`: only
+    the page it lists counts, not what the summary quotes.
+    """
     stems = page_stems(wiki_dir)
     dead: list[str] = []
     for md in wiki_pages(wiki_dir):
         source = md.stem.lower()
+        if md.parent == wiki_dir / "memories" or (md.parent == wiki_dir and source == "log"):
+            continue
         text = md.read_text(encoding="utf-8", errors="replace")
+        if md == wiki_dir / "index.md":
+            text = "\n".join(line.partition("]]")[0] + "]]" for line in text.splitlines() if "]]" in line)
         for match in WIKILINK_RE.finditer(text):
             target = match.group(1).strip().lower()
             if target and target not in stems:

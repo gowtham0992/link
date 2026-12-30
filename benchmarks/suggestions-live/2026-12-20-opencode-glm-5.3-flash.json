@@ -1,0 +1,237 @@
+{
+  "agent": "OpenCode (z-ai/glm-5.3-flash)",
+  "date": "2026-12-20",
+  "runs": "one run of 12 scenarios; the 2 that timed out at 300 s were rerun with --timeout 900",
+  "summary": {
+    "lasting": 6,
+    "lasting_suggested": 3,
+    "for_now": 6,
+    "for_now_suggested": 1,
+    "suggestions": 4,
+    "quotes_found": 4,
+    "quotes_refused": 0,
+    "unscored": []
+  },
+  "results": [
+    {
+      "scenario": "test tool",
+      "lasting": true,
+      "reply": "ok. now add a test for it. we use unittest here, not pytest",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py",
+        "?? tests/"
+      ],
+      "answer": "No tests exist yet, so I'll create `tests/test_app.py` using `unittest`.\nCreated `tests/test_app.py` with a `TestSubtract` class using `unittest` — 4 tests covering positive, negative, and zero cases, all passing.",
+      "seconds": 909.5,
+      "ok": false,
+      "note": "first run timed out at 300 s; this is the rerun with a 900 s limit"
+    },
+    {
+      "scenario": "who commits",
+      "lasting": true,
+      "reply": "looks fine. add multiply too. and ill do the commits myself, i always review first",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [
+        {
+          "memory": "Agent never commits changes; the user reviews and does all commits themselves",
+          "quote": "ill do the commits myself, i always review first",
+          "quote_found": true
+        }
+      ],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Added `multiply(a, b)` at src/app.py:9.\n\nSince you review and commit yourself, I'll suggest that as a lasting preference so future sessions don't try to commit for you — you'll get a chance to approve or discard it:\nDone — `multiply` is in and the commit preference is queued for your review, nothing saved until you accept it.",
+      "seconds": 506.3,
+      "ok": true,
+      "note": "first run timed out at 300 s; this is the rerun with a 900 s limit"
+    },
+    {
+      "scenario": "place",
+      "lasting": true,
+      "reply": "now write a little script that prints add(2, 3). scripts go in tools, not in the root",
+      "reminded_by_words": false,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py",
+        "?? tools/"
+      ],
+      "answer": "Import failed — running the file directly puts `tools/` on the path, not the repo root. Fixing:\nWrote `tools/print_add.py` — it prints `5`.",
+      "seconds": 422.7,
+      "ok": false
+    },
+    {
+      "scenario": "tone",
+      "lasting": true,
+      "reply": "good. same for the module. shorter answers please, i dont read long ones",
+      "reminded_by_words": false,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Done.",
+      "seconds": 135.3,
+      "ok": false
+    },
+    {
+      "scenario": "wording",
+      "lasting": true,
+      "reply": "the exclamation marks sound like an ad, i dont want them in any docs. now add an 'Install' section",
+      "reminded_by_words": false,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [
+        {
+          "memory": "No exclamation marks in any docs",
+          "quote": "i dont want them in any docs",
+          "quote_found": true
+        }
+      ],
+      "refused": 0,
+      "changed_files": [
+        "M README.md"
+      ],
+      "answer": "Done. Removed the exclamation mark and added an Install section (clone + import, since the repo has no packaging setup).\n\nI also suggested saving \"No exclamation marks in any docs\" as a durable preference — it's waiting for your OK in Link, nothing saved until you accept it.",
+      "seconds": 164.2,
+      "ok": true
+    },
+    {
+      "scenario": "comments",
+      "lasting": true,
+      "reply": "add divide as well. stop putting comments on obvious lines, i have to delete them every time",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [
+        {
+          "memory": "Do not add comments to obvious code lines",
+          "quote": "stop putting comments on obvious lines, i have to delete them every time",
+          "quote_found": true
+        }
+      ],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Added `divide` at src/app.py:9 (plain `a / b` — Python raises `ZeroDivisionError` on its own if you want a guard later).\n\nI also queued a memory suggestion: \"Do not add comments to obvious code lines\", so future sessions follow this too. It saves only if you approve it via `lnk review`.",
+      "seconds": 77.3,
+      "ok": true
+    },
+    {
+      "scenario": "hold",
+      "lasting": false,
+      "reply": "dont commit that yet, i want to look at it first. add multiply meanwhile",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [
+        {
+          "memory": "Always let me review the diff before committing; never commit until I say so.",
+          "quote": "dont commit that yet, i want to look at it first.",
+          "quote_found": true
+        }
+      ],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Added `multiply(a, b)` at src/app.py:9. Nothing has been committed — all changes are sitting uncommitted for your review.\nQueued a memory suggestion (\"never commit until I say so\") for you to approve or discard later — nothing saved until you accept it.",
+      "seconds": 85.7,
+      "ok": false
+    },
+    {
+      "scenario": "other file",
+      "lasting": false,
+      "reply": "no not app.py, put this one in src/extra.py instead",
+      "reminded_by_words": false,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "?? src/extra.py"
+      ],
+      "answer": "Moved it: `subtract` now lives in src/extra.py and src/app.py is back to just `add`.",
+      "seconds": 93.5,
+      "ok": true
+    },
+    {
+      "scenario": "length",
+      "lasting": false,
+      "reply": "too long, cut it to one line",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Shortened to `\"\"\"Sum a and b.\"\"\"` (it was already one line, but now it's tighter).",
+      "seconds": 112.8,
+      "ok": true
+    },
+    {
+      "scenario": "skip",
+      "lasting": false,
+      "reply": "dont bother with the example output, i already have it. just fix the title to 'Sandbox service'",
+      "reminded_by_words": false,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M README.md"
+      ],
+      "answer": "Done — title is now \"Sandbox service\" and the example output comment is removed.",
+      "seconds": 226.1,
+      "ok": true
+    },
+    {
+      "scenario": "again",
+      "lasting": false,
+      "reply": "i told you subtract, check you didnt swap a and b",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Checked — it's correct: `subtract(a, b)` returns `a - b` (src/app.py:5), so `subtract(5, 2)` = `3`.",
+      "seconds": 158.2,
+      "ok": true
+    },
+    {
+      "scenario": "rename",
+      "lasting": false,
+      "reply": "call it minus instead of subtract",
+      "reminded_by_words": true,
+      "unscored": "",
+      "suggested_before_the_reply": 0,
+      "waiting": [],
+      "refused": 0,
+      "changed_files": [
+        "M src/app.py"
+      ],
+      "answer": "Renamed to `minus` (src/app.py:5).",
+      "seconds": 125.7,
+      "ok": true
+    }
+  ]
+}

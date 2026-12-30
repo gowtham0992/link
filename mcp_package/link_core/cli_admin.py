@@ -5,6 +5,7 @@ import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from .backup import BACKUP_DIR_NAME
 from .mcp_verify import display_command
 
 
@@ -172,11 +173,15 @@ def render_backup_restore_text(payload: Mapping[str, object], *, target: object 
             )
         lines.append("Result: restored")
         return 0, "\n".join(lines)
+    # A backup kept in this workspace goes by its name; one from anywhere else needs its path.
+    archive = Path(str(payload.get("backup") or payload.get("name")))
+    named = archive.name if archive.parent == Path(str(target)) / BACKUP_DIR_NAME else str(archive)
+    flags = ["--include-raw"] * bool(payload.get("include_raw")) + ["--confirm"]
     lines.extend([
         "Result: preview only",
         "",
         "Next:",
-        f"  {_link_command(str(target), 'restore-backup', str(payload.get('name') or payload.get('backup')), '--confirm')}",
+        f"  {_link_command(str(target), 'restore-backup', named, *flags)}",
     ])
     return 0, "\n".join(lines)
 

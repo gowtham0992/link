@@ -1,7 +1,6 @@
 """Shared frontmatter parsing and formatting helpers for Link."""
 from __future__ import annotations
 
-import csv
 import re
 from collections.abc import Iterable, Mapping
 
@@ -9,19 +8,37 @@ from collections.abc import Iterable, Mapping
 FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 
 
+# What frontmatter_string escapes, and nothing else: a hand-written "C:\\tmp"
+# keeps its backslash.
+_ESCAPED_RE = re.compile(r'\\(["\\])')
+# One item of an inline list: "double quoted", 'single quoted', or up to a comma.
+_LIST_ITEM_RE = re.compile(
+    r"""\s*(?:("(?:[^"\\]|\\.)*")|('[^']*')|([^,]*))\s*(?:,|\Z)""", re.DOTALL)
+
+
 def _unquote(value: str) -> str:
+    """The value as it was before frontmatter_string escaped it.
+
+    Read back with its escapes, the rule `git commit -m "wip"*` was kept as
+    `git commit -m \\"wip\\"*`, listed as in force, and matched nothing.
+    """
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
-        return value[1:-1]
+        inner = value[1:-1]
+        return _ESCAPED_RE.sub(r"\1", inner) if value[0] == '"' else inner
     return value
 
 
 def _csv_list(value: str) -> list[str]:
-    try:
-        row = next(csv.reader([value], skipinitialspace=True))
-    except csv.Error:
-        row = value.split(",")
-    return [_unquote(item).strip() for item in row if _unquote(item).strip()]
+    items: list[str] = []
+    position = 0
+    while position < len(value):
+        match = _LIST_ITEM_RE.match(value, position)
+        if match is None:  # cannot happen: the last alternative takes any text up to a comma
+            break
+        items.append(_unquote(next((group for group in match.groups() if group is not None), "")).strip())
+        position = match.end()
+    return [item for item in items if item]
 
 
 def parse_frontmatter_value(value: str) -> object:

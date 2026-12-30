@@ -91,6 +91,22 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertIn("## [Unreleased]\n\n## [1.0.6] - 2026-05-04", changelog)
         self.assertIn("- Added release automation.", changelog)
 
+    def test_prepare_release_bumps_the_agent_plugin_manifest(self):
+        root = make_release_root()
+        (root / "plugin.json").write_text(json.dumps({"name": "link", "version": "1.0.5"}) + "\n", encoding="utf-8")
+
+        changed = prepare_release.prepare_release(root, "1.0.6", "2026-05-04")
+
+        self.assertIn(root / "plugin.json", changed)
+        self.assertEqual(json.loads((root / "plugin.json").read_text(encoding="utf-8"))["version"], "1.0.6")
+
+    def test_prepare_release_refuses_a_plugin_manifest_out_of_step(self):
+        root = make_release_root()
+        (root / "plugin.json").write_text(json.dumps({"name": "link", "version": "1.0.4"}) + "\n", encoding="utf-8")
+
+        with self.assertRaises(ValueError):
+            prepare_release.prepare_release(root, "1.0.6", "2026-05-04")
+
     def test_prepare_release_dry_run_does_not_write(self):
         root = make_release_root()
         before = (root / "mcp_package/pyproject.toml").read_text(encoding="utf-8")

@@ -35,7 +35,7 @@ from dataclasses import dataclass
 
 # Every agent Link knows how to answer, by its --emit name.
 # "kiro-agent" answers as "kiro" does; the name tells Link's agent-profile hook from its global one.
-EMITS = ("text", "cursor", "codex", "gemini", "copilot", "windsurf", "kiro", "kiro-agent", "antigravity", "devin")
+EMITS = ("text", "cursor", "codex", "gemini", "copilot", "windsurf", "kiro", "kiro-agent", "antigravity", "devin", "opencode")
 # Agents (or events) that can show the person a confirmation; the rest can only allow or block.
 ASK_CAPABLE = {"text", "gemini", "copilot", "antigravity"}
 _CURSOR_ASK_EVENTS = {"beforeShellExecution", "beforeMCPExecution"}
@@ -112,7 +112,7 @@ def _from_tool(name: str, args: Mapping[str, object]) -> list[tuple[str, str]]:
             found += [("write", path) for path in patch_paths(patch)]
         return found
     if lowered == "apply_patch":
-        patch = str(args.get("command") or args.get("patch") or args.get("input") or "")
+        patch = str(args.get("command") or args.get("patch") or args.get("patchText") or args.get("input") or "")
         return [("write", path) for path in patch_paths(patch)]
     if lowered == "read_many_files":
         includes = args.get("include")
@@ -318,7 +318,7 @@ def render_reply(decision: Mapping[str, object] | None, emit: str, event: Mappin
         if str(event.get("hook_event_name") or "") != "beforeReadFile":
             payload["agent_message"] = reason
         return HookReply(json.dumps(payload))
-    if emit in {"gemini", "antigravity"}:
+    if emit in {"gemini", "antigravity", "opencode"}:  # OpenCode: Link's plugin throws on a block
         return HookReply(json.dumps({"decision": verdict, "reason": reason}))
     if emit == "copilot":
         return HookReply(json.dumps({"permissionDecision": verdict, "permissionDecisionReason": reason}))

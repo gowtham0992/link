@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import os
+import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -190,6 +191,40 @@ def _quiet_load(factory, allow_download: bool):
         return factory()
 
 
+def _fastembed_model_dir() -> Path:
+    """Where Link keeps the ONNX models: a folder the system does not clean.
+
+    fastembed's own default is the system temp folder. macOS and most Linux
+    systems empty that, and recall then went back to word matching without
+    a word. FASTEMBED_CACHE_PATH still wins when it is set.
+    """
+    chosen = os.environ.get("FASTEMBED_CACHE_PATH", "").strip()
+    if chosen:
+        return Path(chosen)
+    base = os.environ.get("XDG_CACHE_HOME", "").strip()
+    return (Path(base) if base else Path.home() / ".cache") / "link" / "models"
+
+
+def _load_fastembed(factory, model_name: str, allow_download: bool):
+    """Build a fastembed model from Link's folder.
+
+    An offline load also looks in the temp folder, where a setup done by
+    Link 6 or earlier put it, and never creates a folder.
+    """
+    kept = _fastembed_model_dir()
+    if allow_download:
+        return factory(model_name, cache_dir=str(kept))
+    error: Exception | None = None
+    for folder in (kept, Path(tempfile.gettempdir()) / "fastembed_cache"):
+        if not folder.is_dir():
+            continue
+        try:
+            return factory(model_name, cache_dir=str(folder))
+        except Exception as exc:
+            error = exc
+    raise error or RuntimeError(f"{model_name} has not been fetched")
+
+
 def _load_model(allow_download: bool = False):
     """Load the embedding model; offline unless setup explicitly allows."""
     provider = semantic_provider()
@@ -205,7 +240,7 @@ def _load_model(allow_download: bool = False):
         if provider == "fastembed":
             from fastembed import TextEmbedding
 
-            model = _quiet_load(lambda: TextEmbedding(model_name), allow_download)
+            model = _quiet_load(lambda: _load_fastembed(TextEmbedding, model_name, allow_download), allow_download)
         else:
             from model2vec import StaticModel
 
@@ -283,7 +318,7 @@ def load_reranker(allow_download: bool = False) -> Reranker | None:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
             _set_offline_guard(allow_download)
-            model = _quiet_load(lambda: TextCrossEncoder(model_name), allow_download)
+            model = _quiet_load(lambda: _load_fastembed(TextCrossEncoder, model_name, allow_download), allow_download)
             _MODEL_CACHE[cache_key] = model
         except Exception:
             if not allow_download:

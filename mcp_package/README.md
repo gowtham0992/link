@@ -207,12 +207,12 @@ Plain files with no LLM in the memory layer, measured against the systems
 that have one everywhere:
 
 - **LoCoMo end-to-end QA** (all 1,540 questions, under mem0's own open
-  harness; measured on Link 3.x, not yet re-run): **84.8%** vs mem0's cloud platform at 83.2% under the same
-  judge — confirmed by a second, independent judge (Tencent Hunyuan 3):
-  85.5% vs 83.6%.
+  harness, measured on 7.0): **86.4%** with a budget model writing the
+  answers and **91.6%** with Claude Sonnet 5.6, vs 83.2% for the GPT-5
+  answers mem0 published for its cloud platform, under the same judge.
 - **LongMemEval evidence retrieval**: the memory layer put the gold
-  evidence in context for **99.4%** of 500 questions (deterministic, no
-  LLM judge).
+  evidence in context for **98.7%** of the 470 questions that have any,
+  measured on 7.0 (deterministic, no LLM judge).
 - **Memory hygiene**: **0%** junk stored over a simulated multi-month
   session stream (CI-enforced); the same pipeline with governance off
   stores 35.7%.

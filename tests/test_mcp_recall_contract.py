@@ -113,5 +113,37 @@ class SlimRecallContractTests(unittest.TestCase):
         self.assertEqual(compact["needs_review"], pending)
 
 
+class LongTextTests(unittest.TestCase):
+    """What an agent sends arrives whole, or Link says it did not."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "ws"
+        _cli("init", str(self.root))
+
+    def test_long_session_notes_reach_the_capture(self):
+        notes = "We talked about the importer.\n" * 400 + "Always run the linter before pushing.\n"
+        for key in ("text", "notes"):
+            with mcp_server(self.root) as server:
+                result = json.loads(server.admin(action="session_end", arguments=json.dumps({key: notes})))
+            self.assertTrue(result.get("captured"), result)
+            self.assertIn("linter", (self.root / str(result["path"])).read_text(encoding="utf-8"))
+            self.assertNotIn("characters_dropped", result)
+
+    def test_notes_over_the_limit_say_how_much_was_left_out(self):
+        with mcp_server(self.root) as server:
+            limit = server.MAX_CAPTURE_INPUT
+            result = json.loads(server.admin(action="session_end", arguments=json.dumps({"text": "a" * (limit + 7)})))
+        self.assertEqual(result["characters_dropped"], 7)
+
+    def test_a_memory_too_long_to_keep_whole_is_refused(self):
+        with mcp_server(self.root) as server:
+            result = json.loads(server.remember(text="word " * 1000))
+        self.assertFalse(result["created"])
+        self.assertIn("nothing was saved", result["error"])
+        self.assertEqual(list((self.root / "wiki" / "memories").glob("*.md")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

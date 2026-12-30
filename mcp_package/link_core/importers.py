@@ -27,7 +27,7 @@ from pathlib import Path
 
 from .agent_instructions import _SECTION_PATTERN
 
-IMPORT_SOURCES = ("claude-code", "cursor", "codex", "kiro", "file")
+IMPORT_SOURCES = ("claude-code", "claude-mem", "cursor", "codex", "kiro", "file")
 
 # Kiro's memory types, mapped onto Link's. "Other" and anything newer is a note.
 KIRO_TYPES = {"preference": "preference", "fact": "fact", "decision": "decision",
@@ -276,6 +276,10 @@ def collect_import_units(
         return codex_units(base)
     if source == "kiro":
         return kiro_units(base)
+    if source == "claude-mem":
+        from . import claude_mem
+
+        return claude_mem.units(base)
     if source == "file":
         if file_path is None:
             raise ImportError_("import from a file needs the file path")
@@ -310,6 +314,8 @@ def origin_findings(
     from .memory import curated_candidate_lines
 
     kiro: dict[str, dict[str, str]] | None = None
+    claude_mem_rows: dict[str, dict[str, str]] | None = None
+    claude_mem_error = ""
     kiro_error = ""
     file_lines: dict[str, set[str] | None] = {}
     text: str | None
@@ -344,6 +350,31 @@ def origin_findings(
                 now = str(kiro_import_item(row).get("memory") or "").splitlines()[0][:200]
                 findings.append({**entry, "kind": "origin_revised", "now": now,
                                  "evidence": f"Kiro revised this record (revision {saved} to {current}). It now says: {now}"})
+        elif origin.startswith("claude-mem:"):
+            from . import claude_mem
+
+            if claude_mem_rows is None and not claude_mem_error:
+                try:
+                    rows = claude_mem.observations(home, types=None)
+                except (ImportError_, sqlite3.Error, OSError) as exc:
+                    rows, claude_mem_error = [], str(exc) or exc.__class__.__name__
+                if not rows and not claude_mem_error and not claude_mem.database_path(home).is_file():
+                    claude_mem_error = "claude-mem's database is not on this machine"
+                claude_mem_rows = {f"claude-mem:{row.get('id', '')}": row for row in rows}
+            if claude_mem_error:
+                unchecked += 1
+                continue
+            checked += 1
+            row = (claude_mem_rows or {}).get(origin)
+            if row is None:
+                findings.append({**entry, "kind": "origin_removed",
+                                 "evidence": "claude-mem no longer has this observation."})
+                continue
+            saved, current = str(record.get("origin_revision") or "").strip(), str(row.get("content_hash") or "")
+            if saved and current and saved != current:
+                now = claude_mem.observation_text(row).splitlines()[0][:200]
+                findings.append({**entry, "kind": "origin_revised", "now": now,
+                                 "evidence": f"claude-mem changed this observation. It now says: {now}"})
         elif origin.startswith("file:"):
             name = origin[len("file:"):]
             path = Path(name).expanduser() if not name.startswith("~/") else home / name[2:]
@@ -372,4 +403,6 @@ def origin_findings(
                                  "evidence": f"The line it was taken from is no longer in {name}."})
         else:
             unchecked += 1
-    return {"checked": checked, "unchecked": unchecked, "unchecked_reason": kiro_error, "findings": findings}
+    return {"checked": checked, "unchecked": unchecked,
+            "unchecked_reason": "; ".join(reason for reason in (kiro_error, claude_mem_error) if reason),
+            "findings": findings}

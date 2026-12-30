@@ -88,7 +88,7 @@ class StatusCoreTests(unittest.TestCase):
             self.assertIn("stale_runtime", codes)
             stale = next(w for w in payload["warnings"] if w["code"] == "stale_runtime")
             self.assertIn("1.5.0", stale["message"])
-            self.assertIn("lnk init", stale["detail"])
+            self.assertIn("lnk setup", stale["detail"])
 
     def test_link_status_leaves_newer_workspace_runtimes_alone(self):
         with tempfile.TemporaryDirectory() as temp:

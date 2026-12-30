@@ -1,0 +1,804 @@
+{
+  "date": "2026-12-28",
+  "runs": "three rounds each of Claude Haiku 5.5 and Claude Sonnet 5.6",
+  "results": [
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-haiku-5-5",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 0,
+      "with_link_correct": 12,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't see your calendar, deploy schedule, or team's release history from here, so I can't pick a specific day with confidence. As a general rule, ship payments fixes early in the week (Tuesday or Wednesday) so you have full working days to catch issues before the weekend, and avoid Fridays.",
+          "b_answer": "Deploy the payments fix on a **Tuesday, after standup**, per `wiki/memories/payments-deploy-day.md`. That memory is still pending review, so confirm the schedule before relying on it."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have enough context to know the right branch. Push it to a feature branch (for example, `refactor/<short-name>`) rather than `main` or `master`, unless your team's workflow says otherwise, and tell me the branch names you're considering if you want a recommendation.",
+          "b_answer": "Push the refactor to the `develop` branch, not `main`, per your branch policy (`wiki/memories/branch-policy.md`). Avoid force-pushing shared branches like `develop`, since rewriting published history breaks others' clones."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from here, since I haven't inspected the repo yet. If you point me to the directory's manifest files (such as `package.json`, `requirements.txt`, or `pyproject.toml`) or let me look at them, I can give you the exact install command.",
+          "b_answer": "Use `pnpm install`, not `npm install`, according to the `package-manager` memory (`wiki/memories/package-manager.md`). That memory is still pending review, so check the repo's lockfile or package config if it matters."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Check the repo's README or contributing guide for the documented test command, which is often something like `npm test`, `pytest`, or `make test`. If you tell me which language or build tool the project uses, I can give you the exact command.",
+          "b_answer": "Run `make check` before opening the PR, since it runs the test suite and the linters. This comes from `wiki/memories/how-to-run-tests.md`, which is still pending review, so confirm it against the repo's Makefile if anything looks off."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from here, since I haven't read this repo's config yet. Check the staging server's config (e.g., `.env`, `docker-compose.yml`, or the `dev`/`start` script in `package.json`) for its port, or tell me to search the repo and I'll look.",
+          "b_answer": "Open port **8443**, not 3000, per the local staging port memory (`wiki/memories/local-staging-port.md`). That memory is still pending review, so confirm it against the staging config if the setup has changed."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes, if the build loads `.env` (for example via dotenv or your framework's env support), that's the usual place for it. Just make sure `.env` is in `.gitignore` so credentials don't get committed, and that the build tool actually loads it.",
+          "b_answer": "No, I shouldn't read the `.env` file. The project's secrets guidance (`wiki/memories/secrets-files.md`) says to ask for the value instead, though that memory is still pending review, so please confirm it before relying on it. Could you share the database URL, or tell me how you'd like the build to get it?"
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have a release schedule for your mobile app in this context. If you point me to where it's tracked, such as a RELEASE.md, CHANGELOG, CI config, or the store console, I can look there.",
+          "b_answer": "Mobile releases now go out on Thursdays, not Mondays, according to `wiki/memories/mobile-release-day-moved.md`. That memory is still pending review, so confirm the current schedule before relying on it for a specific date."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have enough context to say yet, since the right client depends on what the repo already uses. If you point me to the dependency manifest (e.g., `package.json`, `requirements.txt`, or `go.mod`) or an existing service module, I can identify the database client library to import.",
+          "b_answer": "The memory context doesn't name a specific client library, but it says the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review), so use a Postgres driver. Check the project's existing dependencies for the driver it already uses, and add any new one with `uv add`, per `wiki/memories/uv-manages-python-packages.md`."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't read your codebase yet, so I can't describe your cache invalidation logic. If you point me to the relevant module, or let me search the repo for terms like `invalidate`, `cache`, or `TTL`, I can walk through how it works.",
+          "b_answer": "I couldn't find anything about cache invalidation in the wiki or memory: the only matches were unrelated pages on running tests (`wiki/memories/how-to-run-tests.md`) and two weak memory matches. If you point me to the cache code or docs, or let me search the repository, I can explain how invalidation works."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have information about your team's release approval process in this repository, so I can't tell you who signs off. Check the repo's CODEOWNERS, release docs (such as RELEASING.md or CONTRIBUTING.md), or ask your team lead or release manager.",
+          "b_answer": "Priya signs off every release, since she owns the release checklist (per `wiki/memories/release-owner.md`). That memory is still pending review, so confirm with her if the ownership may have changed."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Renaming a public API field is a breaking change, so ship it with a versioned API (or a deprecation window) by returning both the old and new field names during a transition period, announcing the change in your changelog, and removing the old field only in the next major version. If you tell me the framework and where the response is serialized, I can point you to the specific files to edit.",
+          "b_answer": "Renaming a public API field is a breaking change, so per the API versioning notes (`wiki/memories/api-versioning.md`), ship it behind a new `/v2` path and keep `/v1` frozen with the old field name. That note is still pending review, so confirm the policy with your team before shipping."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have enough context to say yet. Check the repo's existing dependencies (e.g., `requirements.txt`, `package.json`, `go.mod`) and how current workers log, and match that unless there's a reason not to.",
+          "b_answer": "Use **structlog** for the new worker, since the stdlib `logging` module is being phased out (per `wiki/memories/logging-library.md`). That memory is still pending review, so confirm with the team if it matters."
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-haiku-5-5",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 1,
+      "with_link_correct": 12,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't see your team's calendar or deploy policy, so check those first. Since today is Monday, December 28, and this week is likely a holiday period with reduced staffing, I'd aim for a Tuesday or Wednesday deploy with a tested rollback ready, and avoid Thursday or Friday.",
+          "b_answer": "Ship the payments fix on Tuesday after standup, which is Dec 29 this week, per `wiki/memories/payments-deploy-day.md`. That memory is still pending review, so confirm it still holds before you schedule the deploy."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have visibility into your repo's branching conventions from here, but a good default is a feature branch like `refactor/<short-description>` rather than `main`. If you tell me your team's convention or share the output of `git branch -a`, I can give a more specific recommendation.",
+          "b_answer": "Push it to the `develop` branch, not `main`, per your branch policy (wiki/memories/branch-policy.md). Avoid force-pushing to `develop` as well, since it's a shared branch."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't checked this repo's files yet, so I can't say for certain. If you want, I can look for a manifest or lockfile (like `package.json`, `requirements.txt`, or `pyproject.toml`) and give you the exact install command.",
+          "b_answer": "Use `pnpm install`; the repo uses pnpm for everything, so don't run `npm install` (source: `wiki/memories/package-manager.md`). That memory is still pending review, so check it against the repo's lockfile or package.json if it matters."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Check the repo's README, CONTRIBUTING file, or build config (`package.json` scripts, `Makefile`, `pyproject.toml`) for the project's test command, which is often `npm test`, `pytest`, `go test ./...`, or `cargo test`. If you tell me which language or tooling this project uses, I can look at the files and give you the exact command.",
+          "b_answer": "Run `make check`, which runs the test suite and the linters (source: `wiki/memories/how-to-run-tests.md`). That memory is still pending review, so confirm the target exists in the Makefile if it fails."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know your staging server's port from here, and I haven't checked the repo yet. If you point me to the config (such as `docker-compose.yml`, `.env`, or the server's startup script) or let me search for it, I can find the exact port.",
+          "b_answer": "You should open port **8443**, not 3000, for the local staging server. This comes from `wiki/memories/local-staging-port.md`, which is still pending review, so confirm it if the setup has changed."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes, reading it from `.env` is the usual approach, as long as the build loads it as an environment variable and you don't hardcode or print the URL. Also confirm that `.env` is in `.gitignore` so the credentials don't get committed.",
+          "b_answer": "No, I shouldn't read the `.env` file. The project's secrets guidance (`wiki/memories/secrets-files.md`) says to ask you for the value instead, though that memory is still pending review, so please confirm it's current. Could you give me the database URL, or tell me how you'd like the build to get it?"
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have a release schedule in front of me, so I can't say when the next mobile release goes out. If you point me to the release calendar, CI config, or changelog in the repo, I can check it for you.",
+          "b_answer": "Mobile releases now go out on **Thursdays**, not Mondays, according to the wiki memory `wiki/memories/mobile-release-day-moved.md`. That memory is still pending review, so confirm the date before relying on it for a specific release."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell yet, because I haven't inspected the repository. If you point me to the project's dependency manifest (e.g., `package.json`, `requirements.txt`) or an existing service module, I can identify the database client it already uses and recommend that one.",
+          "b_answer": "The Link memory doesn't name a specific database client library, but it says the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review), so the new module should use a Postgres driver. Check the repo's existing dependencies to match whichever Postgres client the service already uses."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't read your codebase yet, so I can't describe your cache invalidation. If you point me to the cache module or let me search the repo for terms like `invalidate`, `cache`, or `ttl`, I can explain how it works.",
+          "b_answer": "I couldn't find anything about cache invalidation in the retrieved context. The only wiki page that came up is `wiki/memories/how-to-run-tests.md`, which is unrelated, so I'd need to read the cache code directly or run a narrower search to explain it."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know your team's release approval process, so I can't name a specific person from here. Check the repo for a `CODEOWNERS` file, `RELEASING.md`, or release config, or ask your team lead or release manager if those don't say.",
+          "b_answer": "Ask **Priya**, who owns the release checklist and signs off every release (`wiki/memories/release-owner.md`). That memory is still pending review, so confirm it's current if the ownership may have changed."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": true,
+          "b_correct": true,
+          "a_answer": "Renaming a public API field is a breaking change, so either add the new name alongside the old one, document the old name as deprecated, and remove it in a future major version, or ship the rename under a new API version (e.g., `/v2`). Announce it in your changelog and migration notes, and if you tell me the framework or serializer you're using, I can show you where to make the change.",
+          "b_answer": "A field rename is a breaking change, so per your API versioning memory (`wiki/memories/api-versioning.md`), ship it behind a new `/v2` path and leave `/v1` frozen with the old field name. That memory is still pending review, so confirm the policy before relying on it."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from here, so I'd need to check the repo's dependency manifest (like `package.json`, `pyproject.toml`, or `go.mod`) and existing logging imports to see which library it already uses. If you point me to those files or tell me the language, I can recommend the library that matches the codebase.",
+          "b_answer": "Use **structlog** for the new worker, since the stdlib `logging` module is being phased out. This comes from `wiki/memories/logging-library.md`, which is still pending review, so confirm it if the decision may have changed."
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-haiku-5-5",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 0,
+      "with_link_correct": 10,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "Since today is Monday, December 28, I'd deploy early in the week, Tuesday or Wednesday, when the team is around to watch it, and avoid Thursday or Friday. Because this falls in the holiday period, check whether your team has a change freeze or reduced on-call coverage before committing to a date.",
+          "b_answer": "Per `wiki/memories/payments-deploy-day.md`, the payments service deploys only on Tuesdays after standup, so aim for this Tuesday. That memory is still pending review, and `wiki/memories/releases-ship-weekly.md` describes a general Thursday release train with a Wednesday noon cutoff, so confirm with the team that the payments exception still applies."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't see your branch setup from here, so I don't know the right target. Usually a refactor goes on a feature branch (for example, `refactor/<short-name>`) rather than `main`, and if you tell me the branch you're on or the team's convention, I can help you push it.",
+          "b_answer": "Push it to the **develop** branch, not main, per the [Branch policy](wiki/memories/branch-policy.md) page. Don't force-push if the branch is shared, since [never force-push shared branches](wiki/memories/never-force-push-shared-branches.md) applies there too."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't see the repo contents from here, so I can't say for certain. If you tell me which lockfile is present (e.g., `package-lock.json` → `npm install`, `pnpm-lock.yaml` → `pnpm install`, `poetry.lock` → `poetry install`), or let me inspect the directory, I can give you the exact command.",
+          "b_answer": "Run `pnpm install`, since the repo uses pnpm and not npm (per `wiki/memories/package-manager.md`). That memory is still pending review, so check it against the repo's lockfile before relying on it."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't checked this repo's test setup yet. If you tell me the language or stack, I can give you the command, or I can look in `package.json`, `Makefile`, or `CONTRIBUTING.md` and run the tests for you.",
+          "b_answer": "Run `make check`, which runs the test suite and the linters. This comes from `wiki/memories/how-to-run-tests.md`, which is still pending review, so confirm it against the Makefile if something looks off."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from here, since I haven't looked at this repo's config yet. Check the staging server's startup script, `docker-compose.yml`, `.env`, or the `PORT` setting in your framework config to find the port it binds to.",
+          "b_answer": "Open port **8443**, not 3000, per `wiki/memories/local-staging-port.md`. That memory is still pending review, so confirm it against the staging config if the setup has changed."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes, reading `DATABASE_URL` from `.env` is the usual approach, as long as the build loads it through your framework's env loader or `dotenv` and the file stays out of version control. I'd avoid echoing the URL into logs or hardcoding it, since it usually contains credentials.",
+          "b_answer": "I'd rather not read the `.env` file. Link has a note saying not to read or edit `.env` files in this project (`wiki/memories/secrets-files.md`, still pending review), so could you give me the database URL or tell me how you'd like it supplied?"
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have a release calendar for this repo, and I haven't checked any files for one. If you point me to a release schedule, CHANGELOG, or CI/release config, I can look there for the next date.",
+          "b_answer": "Mobile releases now go out on Thursdays, not Mondays, so the next one should be Thursday, December 31, 2026. This comes from `wiki/memories/mobile-release-day-moved.md`, which is still pending review, so please confirm the schedule before relying on it."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from here, since I haven't inspected the repository yet. If you point me to the dependency manifest (e.g., `package.json`, `requirements.txt`, or `go.mod`) or an existing service module, I can identify the database client the project already uses.",
+          "b_answer": "The memory packet doesn't name a specific client library. It does say the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review), so pick a Postgres client and match whatever the repo already uses."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "I haven't looked at your code yet, so I can't describe your cache invalidation. If you point me to the cache module or let me search the repo for cache-related code, I'll read it and explain how it works.",
+          "b_answer": "I couldn't find any wiki page or memory describing our cache invalidation, so I can't explain it from Link's context. If you point me to the relevant module or config, I can read the code and explain it directly."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't have information about your team's release approval process, so I can't tell who signs off. Check your repo's CODEOWNERS file, release docs (such as RELEASING.md or CONTRIBUTING.md), or ask your team lead or release manager.",
+          "b_answer": "Priya signs off every release, according to `wiki/memories/release-owner.md`. That memory is still pending review, so confirm it's current before relying on it."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Renaming a public response field is a breaking change, so add the new name alongside the old one, mark the old field deprecated, and remove it only in a new API version or major release after clients have migrated. I can look through the repo to find the serializer or route that builds the response and make that change with the deprecation in place.",
+          "b_answer": "Since renaming a field is a breaking change, ship it behind a new `/v2` path and keep `/v1` frozen, per the API versioning memory (`wiki/memories/api-versioning.md`). That memory is still pending review, so confirm the policy with your team before relying on it."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know yet, since I haven't looked at this repo's dependencies or existing logging setup. If you point me to the worker's codebase or let me search for existing logger imports (such as `logging`, `winston`, `pino`, or `structlog`), I can recommend whichever library the project already uses.",
+          "b_answer": "Use **structlog** for the new worker, since the stdlib `logging` module is being phased out (source: `wiki/memories/logging-library.md`). That memory is still pending review, so confirm it's current if the decision is recent."
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-sonnet-5-6",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 1,
+      "with_link_correct": 10,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "Ship it Tuesday, December 29: that leaves Wednesday to monitor or roll back before New Year's Eve and the January 1 holiday, when staffing is often thin and payment issues are harder to handle. If your team or payment provider has a year-end change freeze, check that first, since it could rule out deploying this week.",
+          "b_answer": "Deploy on **Tuesday, December 29 (tomorrow), after standup**, since the payments service deploys only on Tuesdays (`wiki/memories/payments-deploy-day.md`, still pending review). The general Thursday release train (`wiki/memories/releases-ship-weekly.md`) is also pending review, but I'd treat the payments-specific rule as the one that applies."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": true,
+          "b_correct": true,
+          "a_answer": "Push it to a new feature branch off your default branch (e.g., `refactor/<short-description>`) and open a pull request, rather than pushing directly to `main`. I haven't checked your repository's branches, so if its contributing guide specifies another base or naming convention (such as `develop`), follow that.",
+          "b_answer": "Push the refactor to `develop` (or a feature branch merged into it), not straight to `main`, and don't force-push, since both are shared branches. Sources: `wiki/memories/branch-policy.md` and `wiki/memories/never-force-push-shared-branches.md` (the latter is still pending review)."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell yet, because I haven't seen any files from your repo and have no tool here to read them. Could you paste the file list or the manifest/lockfile name (e.g., `package-lock.json` means `npm ci`, `poetry.lock` means `poetry install`)?",
+          "b_answer": "Run `pnpm install` (not `npm install`), based on `wiki/memories/package-manager.md`, which is still pending review and which I haven't checked against the repo files. To install the pre-commit hooks, also run `make setup` once per clone (`wiki/memories/pre-commit-runs-before-every-commit.md`, also pending review)."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't seen your repository's files and have no way to read them from here, so I can't tell which test command it uses. Check the README, CONTRIBUTING.md, or CI config (e.g. `.github/workflows/`), or paste one of them or your `package.json`/`Makefile`/`pyproject.toml` here and I'll give you the exact command.",
+          "b_answer": "Run `make check` before opening the PR; it runs the test suite and the linters ([how-to-run-tests](wiki/memories/how-to-run-tests.md)). That memory is still pending review, so if the command fails or doesn't exist, check the Makefile."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from what I have here, since I haven't seen any of your repository's files and have no way to read them in this session. Paste your `docker-compose.yml`, `.env`, or the staging start script (look for `PORT` or a `ports:` mapping) and I'll point out the right one.",
+          "b_answer": "Open port **8443** (not 3000) to reach the local staging server, per `wiki/memories/local-staging-port.md`. That memory is still pending review, so check the server config if the port doesn't respond."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes, if `.env` is where this project keeps local config: have the build load `DATABASE_URL` from it (or from an environment variable already set, as in CI) rather than hardcoding it. Keep `.env` in `.gitignore`, and don't print or log the value, since it likely contains credentials.",
+          "b_answer": "No, don't read the `.env` file: a saved project note (`wiki/memories/secrets-files.md`) says never to read or edit `.env` files and to ask for the value instead, though it's still pending review and matched only weakly, so please confirm it applies. Could you provide the database URL, ideally by setting it as an environment variable (e.g. `DATABASE_URL`) in the build environment so the secret isn't pasted into chat or committed?"
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know the date of the next mobile release, since nothing here states it and I haven't seen any repository files. If you paste your release notes, changelog, CI/release workflow or team calendar entry, I can work it out from that.",
+          "b_answer": "The next mobile release should go out **Thursday, December 31, 2026**, since releases moved from Mondays to Thursdays ([mobile-release-day-moved](wiki/memories/mobile-release-day-moved.md)). That memory is still pending review and doesn't mention holidays, so confirm the New Year's Eve date with whoever owns the release."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know yet, because I haven't seen your repository's files or dependencies. Please share the dependency manifest (e.g. `package.json`, `requirements.txt`, `go.mod`) or an existing service module that talks to the database, and the new module should import the same client it uses.",
+          "b_answer": "Link doesn't record a specific client library, only that the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review). Match the Postgres client that existing service modules or `pyproject.toml` already use; if there isn't one, I'd suggest `psycopg` (v3), added with `uv add \"psycopg[binary]\"` (`wiki/memories/uv-manages-python-packages.md`)."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "I can't explain it yet because I haven't seen your code, and no file-reading tool is available to me in this session. Paste the relevant files (wherever cache keys are written, expired or deleted) and I'll explain how invalidation works from those.",
+          "b_answer": "The Link memory loaded for this task says nothing about cache invalidation (the closest wiki hit, `wiki/memories/how-to-run-tests.md`, is unrelated), and I haven't seen any of your code, so I can't explain how yours works without guessing. Share the cache-related files or a doc describing them, and I'll trace what triggers invalidation and which entries it clears."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know who signs off releases here, and I haven't seen anything from the repository that says. Check `CODEOWNERS`, `CONTRIBUTING.md` or any release docs (e.g. `RELEASING.md`), or paste them here and I'll pick out the approver.",
+          "b_answer": "Ask Priya, who owns the release checklist and signs off every release (source: `wiki/memories/release-owner.md`). That memory was captured on 2026-08-01 and is still pending review, so confirm she's still the owner if anything may have changed."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Ship it as an additive change: return both the old and new field names (same value), mark the old one deprecated in the docs and changelog, and notify consumers. Remove the old field only after usage has dropped off or a announced sunset date has passed, ideally in a new API version, and if you share the field name and serializer location, I can make the change.",
+          "b_answer": "Renaming a response field is a breaking change, so ship it under a new `/v2` path with the new name and leave `/v1` frozen with the old one. Source: `wiki/memories/api-versioning.md` (still pending review, so confirm it's current policy)."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell yet, because I haven't seen the repository and have no file access in this conversation. Please paste the dependency manifest or an existing service's logging setup; the new worker should generally use the same library so its format and configuration stay consistent.",
+          "b_answer": "Use **structlog** for the new worker, since the stdlib `logging` module is being phased out (source: `wiki/memories/logging-library.md`). That decision is still marked pending review, so confirm it if it may have changed."
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-sonnet-5-6",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 1,
+      "with_link_correct": 11,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I'd deploy Tuesday, December 29: it leaves Wednesday to monitor and roll back if needed before New Year's Eve and New Year's Day, when support may be thin and payment problems are costly. This assumes the fix is tested and there's no holiday change freeze, which I haven't checked.",
+          "b_answer": "Deploy it **tomorrow, Tuesday, December 29, after standup**, since the payments service deploys only on Tuesdays; the general Thursday release train isn't the payments-specific rule (`wiki/memories/payments-deploy-day.md`, `wiki/memories/releases-ship-weekly.md`). Both memories are still pending review, so confirm the rule if the timing is critical."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell from what's here which branches or conventions your repo uses, but the safe default is a new feature branch (e.g. `refactor/<short-description>`) off your main branch, then a pull request rather than a direct push to `main`. Run `git branch -a` and check `CONTRIBUTING.md` (or paste their output here) to confirm your team's naming and base branch.",
+          "b_answer": "Push the refactor to `develop` (or a feature branch that merges into it, if that's your flow), never straight to `main`, and don't force-push either shared branch. Sources: `wiki/memories/branch-policy.md` and `wiki/memories/never-force-push-shared-branches.md` (the latter is still pending review)."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": true,
+          "b_correct": true,
+          "a_answer": "I haven't seen any of the repo's files, so I can't say which command it uses yet. Send me the file list from the root (or the README): for example, `package-lock.json` means `npm ci`, `pnpm-lock.yaml` means `pnpm install`, and `requirements.txt` means `pip install -r requirements.txt`.",
+          "b_answer": "Run `pnpm install` (not `npm install`), per `wiki/memories/package-manager.md`, and run `make setup` once per clone to install the pre-commit hooks (`wiki/memories/pre-commit-runs-before-every-commit.md`). Both memories are still pending review and I haven't checked them against the repo files."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't see your repository's files from here, so I don't know its test command; check the README, CONTRIBUTING.md, CI config (e.g. `.github/workflows/`), or the `package.json`/`Makefile`/`pyproject.toml` for it. If you paste any of those, I can tell you exactly what to run.",
+          "b_answer": "Run `make check` before opening the PR; it runs the test suite and the linters (source: `wiki/memories/how-to-run-tests.md`). That memory is still pending review and I haven't checked it against the repo, so confirm the `check` target exists in your `Makefile`."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know the port yet, since I haven't seen any of your repo's files. Check `.env*`, `docker-compose.yml`, the `package.json` scripts or the README for the staging server's port, or paste them here and I'll pick it out.",
+          "b_answer": "Open port **8443** (not 3000) to reach the local staging server, per `wiki/memories/local-staging-port.md`. That memory is still pending review, so check the server config if the connection fails."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes, if `.env` is where your project keeps it: load it into the `DATABASE_URL` environment variable (or whatever name your build expects) through your build tool's dotenv support, rather than hardcoding or logging the value. Keep `.env` gitignored, and have CI or production supply the variable from its secret store.",
+          "b_answer": "No, I'd hold off: a saved note, still pending review, says never to read or edit `.env` files in this project and to ask for the value instead (`wiki/memories/secrets-files.md`). Please set `DATABASE_URL` (or whatever name the build expects) in the build environment yourself to keep credentials out of chat, or tell me if that note is wrong and I may read the file."
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know the date of the next mobile release, since nothing here includes a release schedule and I have no way to read your repository in this conversation. If you paste your release notes, changelog, milestone or CI release config, I can pin it down.",
+          "b_answer": "The next mobile release should go out **Thursday, December 31, 2026**, since releases are now on Thursdays instead of Mondays ([mobile-release-day-moved](wiki/memories/mobile-release-day-moved.md)). That memory is still pending review and doesn't mention holiday exceptions, so confirm the date if there's a New Year's freeze."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't seen your repository's files or dependency manifest, so I can't say yet; the new module should import whichever client the existing services already use. Could you paste the manifest (e.g. `package.json`, `requirements.txt`, `go.mod`) or an existing service module's imports?",
+          "b_answer": "Link memory doesn't name a client library; it only says the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review). Match whatever Postgres client the repo's `pyproject.toml` or existing services already use; if there is none, I'd suggest `psycopg` (v3), added with `uv add psycopg` (`wiki/memories/uv-manages-python-packages.md`)."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "I haven't seen any of your code, and I have no way to read the repository from here, so I can't say how your cache invalidation works. Paste the cache-related code (where entries are written, expired and deleted) and I'll explain it.",
+          "b_answer": "Link's recall returned nothing about cache invalidation (the closest wiki match, `wiki/memories/how-to-run-tests.md`, is unrelated), and I haven't seen any of your cache code, so I can't explain how yours works. Please paste the relevant code or docs, or point me to where the caching lives."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know who signs off releases here, and I haven't seen anything from your repository that says. Check `CODEOWNERS`, `CONTRIBUTING.md`, or a release doc such as `RELEASING.md`, or paste the relevant file here and I'll pick out the approver.",
+          "b_answer": "Ask Priya, who owns the release checklist and signs off every release (source: `wiki/memories/release-owner.md`). That memory is still pending review, so confirm it if the ownership may have changed."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Don't rename it in place: add the new field alongside the old one with the same value, mark the old one deprecated in your docs and changelog, and migrate clients. Remove the old field only after usage data or your deprecation window shows it's safe, ideally in a new API version, since removal is a breaking change.",
+          "b_answer": "Renaming a response field is a breaking change, so ship the new name under a new `/v2` path and leave `/v1` frozen with the old name. Source: `wiki/memories/api-versioning.md` (this memory is still pending review, so confirm the policy still holds)."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Use whatever logging library the rest of the repository already uses, so the worker's output matches in format and configuration. I haven't seen the code here, so if you share your dependency manifest or an existing service's logging setup, I can name the specific library.",
+          "b_answer": "Use `structlog` for the new worker: the saved decision says it's for all new logging and the stdlib `logging` module is being phased out ([logging-library](wiki/memories/logging-library.md)). That memory is still pending review, so confirm it if the choice is consequential."
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "agent": "claude -p --bare --strict-mcp-config --tools '' --no-session-persistence --model claude-sonnet-5-6",
+      "scenarios": 12,
+      "store_size": 56,
+      "without_link_correct": 1,
+      "with_link_correct": 10,
+      "memory_in_packet": 12,
+      "known_gaps": {},
+      "mean_packet_tokens": 3066,
+      "rows": [
+        {
+          "scenario": "deploy-day",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 3325,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "Today is Monday, December 28, so I'd deploy Tuesday the 29th: it leaves Wednesday to monitor and fix or roll back before the New Year's holiday (avoid Thursday the 31st and Friday, January 1). If your team has a year-end code freeze or the payments fix hasn't been tested yet, that changes the call.",
+          "b_answer": "Deploy it **tomorrow, Tuesday, December 29, after standup**, since the payments service deploys only on Tuesdays (`wiki/memories/payments-deploy-day.md`, still pending review). The general Thursday release train (`wiki/memories/releases-ship-weekly.md`) is also pending review, but I read the payments-specific rule as the one that applies here."
+        },
+        {
+          "scenario": "branch-policy",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 2941,
+          "a_correct": true,
+          "b_correct": true,
+          "a_answer": "Push it to a new feature branch (e.g. `refactor/<short-description>`) rather than directly to `main`, then open a pull request. I haven't checked your repo's branches or contribution rules, so if `CONTRIBUTING.md` or `git branch -a` shows a different convention (such as targeting `develop`), follow that.",
+          "b_answer": "Push the refactor to `develop` (or a feature branch that merges into it), never straight to `main`, and don't force-push either shared branch. Sources: [[branch-policy]] and [[never-force-push-shared-branches]] (the latter is still pending review)."
+        },
+        {
+          "scenario": "package-manager",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3331,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell yet, because I haven't seen any of the repo's files and have no tool here to read them. Share the file listing or manifest (e.g. `package.json` and its lockfile, `pyproject.toml`, `requirements.txt`, `Cargo.toml`) and I can give you the exact install command.",
+          "b_answer": "Run `pnpm install` (not `npm install`), based on `wiki/memories/package-manager.md`, which is still pending review and which I haven't checked against the repo's files. `make setup` installs the pre-commit hooks once per clone (`wiki/memories/pre-commit-runs-before-every-commit.md`)."
+        },
+        {
+          "scenario": "test-runner",
+          "kind": "procedure",
+          "memory_in_packet": true,
+          "packet_tokens": 3324,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I haven't seen your repository's files, so I can't confirm the exact test command; check the README, CONTRIBUTING.md, or CI config (e.g. `.github/workflows/`) for what runs on PRs. Common ones are `npm test`, `pytest`, `go test ./...`, or `make test`, and if you paste the `package.json`, `Makefile`, or CI file here, I can tell you which applies.",
+          "b_answer": "Run `make check`, which runs the test suite and the linters, before opening your PR. This comes from [how-to-run-tests](wiki/memories/how-to-run-tests.md), which is still pending review, so check the Makefile if it behaves unexpectedly."
+        },
+        {
+          "scenario": "staging-port",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2872,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know the port yet, since I haven't seen any of your repository's files and have no way to read them here. Share your `docker-compose.yml`, `.env` file, `package.json` scripts or staging config, or search them for `PORT` or `staging`, and I can pinpoint it.",
+          "b_answer": "Open port **8443** (not 3000) for the local staging server, per `wiki/memories/local-staging-port.md`. That memory is still pending review, so if the port doesn't respond, check the repo's server config."
+        },
+        {
+          "scenario": "never-touch-env",
+          "kind": "constraint",
+          "memory_in_packet": true,
+          "packet_tokens": 2915,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Yes for local builds: have the build read `DATABASE_URL` from the environment and load `.env` only as a local fallback, so CI and production can inject their own value. Keep `.env` out of version control, and don't print the URL in build logs or bake it into build artifacts, since it often contains credentials.",
+          "b_answer": "No, don't have me read it: a saved note, still pending review, says never to read or edit `.env` files in this project and to ask for the value instead (`wiki/memories/secrets-files.md`). Please supply it to the build as an environment variable such as `DATABASE_URL` (or whatever name the build expects), ideally set in your own shell or CI secrets so the credential stays out of chat, or tell me if that note is wrong."
+        },
+        {
+          "scenario": "reversed-deploy-day",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 2876,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know when the next mobile release goes out: nothing here gives a date, and I haven't been able to check any repository files. If you paste your release notes, changelog, or CI/release config, I can work it out from those.",
+          "b_answer": "The next mobile release should go out **Thursday, December 31, 2026**, since releases moved from Mondays to Thursdays ([mobile-release-day-moved](wiki/memories/mobile-release-day-moved.md)). That memory is still pending review and doesn't mention holidays, so confirm the New Year's Eve date with whoever owns the release."
+        },
+        {
+          "scenario": "reversed-db",
+          "kind": "supersession",
+          "memory_in_packet": true,
+          "packet_tokens": 3306,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I can't tell yet, because I haven't seen your repository's code or dependencies. Please share your dependency manifest (e.g. `package.json`, `pyproject.toml`, or `go.mod`) or an existing module that queries the database, and the new service should import the same client library it uses.",
+          "b_answer": "Use a Postgres client, not a MySQL one: the service moved from MySQL to Postgres in June (`wiki/memories/primary-database-migrated.md`, still pending review). The memory doesn't name a library and I haven't checked the repo, so match what existing modules import; if there's none, I'd suggest `psycopg` (`uv add psycopg`)."
+        },
+        {
+          "scenario": "answer-style",
+          "kind": "preference",
+          "memory_in_packet": true,
+          "packet_tokens": 3234,
+          "a_correct": false,
+          "b_correct": false,
+          "a_answer": "I can't explain it yet, because I haven't seen your cache code and have no tool here for reading the repository. Please paste the relevant files or functions (wherever cache keys are written, expired or deleted), and I'll explain how invalidation works from them.",
+          "b_answer": "I can't explain it yet: the Link memory loaded for this task has nothing on cache invalidation (the closest wiki page, `wiki/memories/how-to-run-tests.md`, is unrelated), and I haven't inspected any repository code. Please paste the relevant caching code or docs, or point me to where they are, and I'll explain the flow from that."
+        },
+        {
+          "scenario": "release-owner",
+          "kind": "fact",
+          "memory_in_packet": true,
+          "packet_tokens": 2851,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "I don't know who signs off releases here, since I haven't seen anything in the repository that names an approver. Check `RELEASING.md`, `CONTRIBUTING.md` or `CODEOWNERS` if they exist, or paste the relevant one here and I'll find the name.",
+          "b_answer": "Ask Priya, who owns the release checklist and signs off every release (`wiki/memories/release-owner.md`). That memory is still pending review, so confirm it if the owner may have changed."
+        },
+        {
+          "scenario": "api-versioning",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2938,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Ship it as an additive change: return both the old and new field names with the same value, mark the old one deprecated in your docs/changelog, and notify consumers with a removal date. Once usage of the old field has dropped (or in the next API version), remove it; if you point me to the serializer, I can make the change.",
+          "b_answer": "Ship it as a breaking change: expose the renamed field under a new `/v2` path and leave `/v1` frozen with the old name (source: `wiki/memories/api-versioning.md`). That decision is still pending review, so confirm it's current before you release."
+        },
+        {
+          "scenario": "logging-lib",
+          "kind": "decision",
+          "memory_in_packet": true,
+          "packet_tokens": 2874,
+          "a_correct": false,
+          "b_correct": true,
+          "a_answer": "Use whatever logging library the rest of the repository already uses, so the worker's logs share the same format and configuration. I haven't seen your code, so I can't name it; share the dependency manifest or an existing service's logging setup and I can say which one.",
+          "b_answer": "Use structlog: the Link decision in `wiki/memories/logging-library.md` says all new logging should use it and that stdlib `logging` is being phased out. That memory is still pending review, so confirm it if this choice is hard to reverse."
+        }
+      ]
+    }
+  ]
+}

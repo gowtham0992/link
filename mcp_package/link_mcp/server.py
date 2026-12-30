@@ -423,7 +423,8 @@ _cache_mtime: float = 0.0
 _cache_checked_at: float = 0.0
 CACHE_MTIME_CHECK_INTERVAL_SECONDS = 0.5
 MAX_TEXT_INPUT = 200
-MAX_CAPTURE_INPUT = 12000
+MAX_CAPTURE_INPUT = 100_000
+MAX_MEMORY_INPUT = 4000
 
 from link_core.folder_trust import untrusted_notice as _core_untrusted_notice, untrusted_parent as _core_untrusted_parent
 from link_core.memory import (
@@ -561,6 +562,17 @@ def _required_text_input(value, message: str, max_len: int = MAX_TEXT_INPUT) -> 
     text = _clean_text_input(value, max_len=max_len)
     if not text:
         raise ValueError(message)
+    return text
+
+
+def _memory_text_input(value, message: str) -> str:
+    """A memory's text, whole or refused: a cut one would say something else."""
+    text = _required_text_input(value, message, max_len=MAX_CAPTURE_INPUT)
+    if len(text) > MAX_MEMORY_INPUT:
+        raise ValueError(
+            f"nothing was saved: this text is {len(text)} characters and one memory holds {MAX_MEMORY_INPUT}. "
+            "Save the rule or decision itself, or keep the whole text with capture_session."
+        )
     return text
 
 
@@ -902,6 +914,7 @@ def _capture_session(
     clean_text = _clean_text_input(text, max_len=MAX_CAPTURE_INPUT)
     if not clean_text:
         raise ValueError("session text required")
+    dropped = len(str(text).strip()) - len(clean_text)
     clean_source = _clean_text_input(source, max_len=500) or "mcp"
     project_name = _resolve_project(project)
     capture_record = _core_write_session_capture(
@@ -938,6 +951,7 @@ def _capture_session(
         "title": capture_record["title"],
         "project": capture_record["project"],
         "secret_warnings": capture_record["secret_warnings"],
+        **({"characters_dropped": dropped} if dropped else {}),
         "proposals": proposals,
     }
 
@@ -1239,7 +1253,7 @@ def _update_memory_page(
     allow_conflict: bool = False,
     project: str = "",
 ) -> dict[str, object]:
-    clean_text = _required_text_input(text, "memory update text required", max_len=4000)
+    clean_text = _memory_text_input(text, "memory update text required")
     clean_source = _clean_text_input(source, max_len=500) or "mcp"
     options = _memory_mutation_options(project)
 
@@ -1262,7 +1276,7 @@ def _write_mcp_memory_page(
     applies_when: str = "", supersedes: str = "", context: str = "",
     enforce: list[str] | None = None,
 ) -> dict[str, object]:
-    clean_text = _required_text_input(text, "memory text required", max_len=4000)
+    clean_text = _memory_text_input(text, "memory text required")
     memory_type, scope = _memory_type_scope(memory_type, scope)
     options = _memory_mutation_options(project)
 
@@ -1316,7 +1330,8 @@ def link_instructions_resource() -> str:
         "after the user approves each one.\n"
         "9. Use `admin` only for maintenance, graph/context expansion, pages, backups, migrations, and captures.\n"
         "10. Some reviewed memories carry enforce rules: a tool call may wait for the user's OK or be blocked, "
-        "and the decision names the memory - follow it. On agents that cannot ask, the call is held: tell the "
+        "and the decision names the memory - follow it. So does approving, changing or deleting any memory. On "
+        "agents that cannot ask, the call is held: tell the "
         "user what you wanted to run, give them the `lnk approve <id>` line, and retry the exact call only after "
         "they approved it; never run `lnk approve` yourself. Never review, clear, archive, forget or update a "
         "memory that carries rules; only the user does. Set `remember(enforce=...)` or `admin(action=\"set_enforce\")` "
@@ -1509,7 +1524,8 @@ def _compile_memories(payload: dict[str, object]) -> dict[str, object]:
 
 
 def _admin_arguments(arguments: str) -> dict[str, object]:
-    text = _clean_text_input(arguments, max_len=4000) if isinstance(arguments, str) else ""
+    # Never cut: half a JSON string is an error, and session notes run long.
+    text = arguments.strip() if isinstance(arguments, str) else ""
     if not text:
         return {}
     try:
@@ -1539,7 +1555,7 @@ def _int_arg(payload: dict[str, object], name: str, default: int = 0) -> int:
 
 def _str_arg(payload: dict[str, object], name: str, default: str = "") -> str:
     value = payload.get(name, default)
-    return _clean_text_input(value, max_len=4000)
+    return _clean_text_input(value, max_len=MAX_CAPTURE_INPUT)
 
 
 # ── Slim MCP surface ──────────────────────────────────────────────────
@@ -1977,9 +1993,23 @@ def admin(action: str, arguments: str = "{}") -> str:
                 limit=_int_arg(payload, "limit", 10),
                 project=_str_arg(payload, "project"),
             )
+        if clean_action == "suggest":
+            from link_core.suggest import suggest_memory
+            from link_core.transcripts import session_transcripts
+            own, recent = session_transcripts()
+            suggestion = suggest_memory(
+                WIKI_DIR.parent, _str_arg(payload, "memory"), _str_arg(payload, "quote"),
+                records=_memory_records(), memory_type=_str_arg(payload, "memory_type", "preference"),
+                project=_str_arg(payload, "project"), title=_str_arg(payload, "title"),
+                # This server can outlive a session, so a missing quote is marked, not refused.
+                own_transcripts=own, recent_transcripts=recent, strict=False,
+            )
+            _clear_cache()
+            return json.dumps({"surface": "slim", "tool": "admin", "action": clean_action,
+                               "ok": bool(suggestion["suggested"]), **suggestion}, ensure_ascii=False)
         if clean_action in {"capture_session", "session_end"}:
             return capture_session(
-                _str_arg(payload, "text"),
+                str(payload.get("text") or payload.get("notes") or ""),  # whole: it reports what it drops
                 title=_str_arg(payload, "title"),
                 source=_str_arg(payload, "source", clean_action),
                 limit=_int_arg(payload, "limit", 3 if clean_action == "session_end" else 10),
@@ -2048,7 +2078,7 @@ def admin(action: str, arguments: str = "{}") -> str:
         "supported_actions": [
             "backup", "migrate", "validate", "operations", "prompts",
             "search", "context", "pages", "backlinks", "graph_summary", "graph",
-            "rebuild_index", "rebuild_backlinks", "seed_project", "propose_memories",
+            "rebuild_index", "rebuild_backlinks", "seed_project", "propose_memories", "suggest",
             "capture_session", "session_end", "capture_inbox", "accept_capture", "redact_capture",
             "delete_capture", "dedup_captures", "update_memory", "set_visibility", "set_enforce", "compile",
         ],
@@ -2241,7 +2271,7 @@ def propose_memories(text: str, source: str = "mcp", limit: int = 10, project: s
     duplicate candidates, and a suggested follow-up action. Use remember_memory
     or update_memory after the user confirms a proposal.
     """
-    clean_text = _clean_text_input(text, max_len=12000)
+    clean_text = _clean_text_input(text, max_len=MAX_CAPTURE_INPUT)
     if not clean_text:
         return json.dumps({"proposed": False, "error": "text required", "count": 0, "proposals": []})
     source = _clean_text_input(source, max_len=500) or "mcp"

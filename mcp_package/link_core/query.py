@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from .memory import (
+    covering_memory,
     memory_inbox,
     memory_quarantined,
     memory_visible_for_project,
@@ -69,6 +70,11 @@ NEAR_TIE_RATIO = 0.9
 # Only where the budget is a single memory: at larger budgets close ranks are
 # the norm, and extending every packet grew steady-state recall by ~30%.
 NEAR_TIE_BUDGETS = frozenset({"micro"})
+
+
+# How far down the ranking a one-memory packet looks for a memory covering
+# what the top one leaves out (see covering_memory).
+COVERING_DEPTH = 5
 
 
 def _rank_value(memory: Mapping[str, object]) -> float:
@@ -158,6 +164,10 @@ def _page_provenance(page: Mapping[str, object]) -> dict[str, object]:
     })
 
 
+# Commits after which a recalled claim about code earns a "check it" line.
+OLD_CLAIM_COMMITS = 25
+
+
 def _mark_stale_paths(
     compact: list[dict[str, object]],
     raw: Iterable[Mapping[str, object]],
@@ -185,11 +195,24 @@ def _mark_stale_paths(
     if not checker.is_repo:
         return
     by_name = {str(item.get("name") or ""): item for item in compact}
+    from .commit_pin import commits_since
+    from .staleness import repo_identity
+    identity: set[str] | None = None
+    ages: dict[str, int | None] = {}
     # Recall returns slimmed items without the body; read the full record.
     for record in raw:
         item = by_name.get(str(record.get("name") or ""))
         if item is None:
             continue
+        pin = str(record.get("commit") or "")
+        if pin:
+            # How far the code has moved since the claim was made: a note
+            # written 40 commits ago is one to check before acting on.
+            if pin not in ages:
+                identity = identity if identity is not None else repo_identity(checker.root)
+                ages[pin] = commits_since(pin, checker.root, identity=identity)
+            if ages[pin] is not None:
+                item["written_commits_ago"] = ages[pin]
         text = f"{record.get('body') or ''}\n{record.get('context') or ''}"
         anchors = record.get("anchors")
         verdict = checker.verdict(text, anchors=anchors if isinstance(anchors, list) else None)
@@ -539,14 +562,20 @@ def query_link(
     raw_memories = recall_memories(
         record_list,
         q,
-        limit=limits["memories"] + 1,
+        limit=max(limits["memories"] + 1, COVERING_DEPTH if budget_name in NEAR_TIE_BUDGETS else 0),
         project=project_name,
         semantic_scores=semantic_scores,
     )
     selected_count = _memory_selection_count(raw_memories, limits["memories"], budget_name)
     close_call = selected_count > limits["memories"]
-    memory_has_more = len(raw_memories) > selected_count
-    memories = [_compact_memory(memory) for memory in raw_memories[:selected_count]]
+    selected = list(raw_memories[:selected_count])
+    covering = None
+    if budget_name in NEAR_TIE_BUDGETS and not close_call:
+        covering = covering_memory(q, raw_memories)
+        if covering is not None:
+            selected.append(dict(covering))
+    memory_has_more = len(raw_memories) > len(selected)
+    memories = [_compact_memory(memory) for memory in selected]
     _mark_stale_paths(memories, record_list, repo_root,
                       cache_path=wiki_dir.parent / ".link-cache" / "staleness-v1.json")
     # Only the review queue is needed here. Building a whole brief with the
@@ -605,6 +634,12 @@ def query_link(
             "The last two memories ranked almost equally; both are included. "
             "Decide from their content which one the task is about.",
         )
+    if covering is not None:
+        guidance.insert(
+            1,
+            "The second memory is here because it covers words of the task the first one does not. "
+            "Decide from their content which one the task is about.",
+        )
     if any(memory.get("verified") for memory in memories):
         guidance.append(
             "Memories marked verified were checked against this repository at the "
@@ -620,6 +655,13 @@ def query_link(
             "file, code symbol, script, dependency or setting (see its stale_paths "
             "and their evidence); verify the memory against the current code "
             "before relying on it, and suggest the user review or update it.",
+        )
+    if any(isinstance(age := memory.get("written_commits_ago"), int) and age >= OLD_CLAIM_COMMITS
+           for memory in memories):
+        guidance.append(
+            "written_commits_ago says how many commits this repository has gained since a "
+            "memory was true; when it is large and the memory is about code, check the code "
+            "before relying on it."
         )
     if memories and all(str(memory.get("confidence") or "") == "weak" for memory in memories):
         guidance.insert(

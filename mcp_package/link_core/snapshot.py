@@ -236,7 +236,7 @@ def _page_html(page: Mapping[str, Any], body_markdown: str, page_href: Mapping[s
     def href_for(target: str) -> str:
         href = page_href.get(target.strip().lower())
         if not href:
-            return "#not-in-snapshot"
+            return "" if page.get("category") == "memories" else "#not-in-snapshot"
         return href.removeprefix("pages/")
 
     rendered = markdown_to_html(body_markdown, page_href=href_for)

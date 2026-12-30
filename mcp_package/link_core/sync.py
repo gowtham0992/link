@@ -426,7 +426,7 @@ def sync_status(root: Path) -> dict[str, object]:
     if not _git_available():
         return {"ready": False, "reason": "git is not installed"}
     if not _is_repo(root):
-        return {"ready": False, "reason": "workspace is not a sync repo yet (run: lnk sync --init <remote-url>)"}
+        return {"ready": False, "reason": "workspace is not a sync repo yet (run: lnk sync --init --remote <url>)"}
     branch = _current_branch(root)
     remote = _remote_url(root)
     dirty = bool(_git(root, "status", "--porcelain").stdout.strip())
@@ -696,11 +696,11 @@ def sync_workspace(
     if not _git_available():
         raise SyncError("git is not installed; install git to use lnk sync")
     if not _is_repo(root):
-        raise SyncError("workspace is not a sync repo yet (run: lnk sync --init <remote-url>)")
+        raise SyncError("workspace is not a sync repo yet (run: lnk sync --init --remote <url>)")
     branch = _current_branch(root)
     remote = _remote_url(root)
     if not remote:
-        raise SyncError("no remote configured (run: lnk sync --init <remote-url>)")
+        raise SyncError("no remote configured (run: lnk sync --init --remote <url>)")
     if forbid_symlinks:
         _refuse_symlinks(_symlinks_under(root), str(root))
 

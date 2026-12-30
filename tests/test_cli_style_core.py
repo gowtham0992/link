@@ -8,7 +8,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp_package"))
 
-from link_core.cli_style import style_cli_text, supports_color  # noqa: E402
+from link_core.cli_style import style_cli_text, supports_color, terminal_text  # noqa: E402
 
 
 class _Stream:
@@ -39,3 +39,8 @@ class CliStyleCoreTests(unittest.TestCase):
     def test_no_color_disables_tty_styling(self):
         with patch.dict(os.environ, {"NO_COLOR": "1", "TERM": "xterm-256color"}, clear=True):
             self.assertFalse(supports_color(_Stream(True)))
+
+    def test_stored_text_cannot_steer_the_terminal(self):
+        self.assertEqual(terminal_text("ok\x1b[2K\r\x9b2K\u202egnp"), "ok\\x1b[2K\\x0d\\x9b2K\\u202egnp")
+        for kept in ("a\n\tb", "\U0001f469\u200d\U0001f4bb", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "caf\u00e9 \u2192"):
+            self.assertEqual(terminal_text(kept), kept)

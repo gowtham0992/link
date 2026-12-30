@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import date
 
+from .commit_pin import describe_age, parse_pin
 from .mcp_verify import display_command
 
 
@@ -364,6 +365,8 @@ def render_forget_memory_text(result: Mapping[str, object], *, identifier: str, 
         f"Title: {result['title']}",
         f"Deleted: {result['path']}",
         f"Backlinks rebuilt: {'yes' if result.get('backlinks_rebuilt') else 'no'}",
+        *(["", "Copies may remain in:"] if result.get("remaining_copies") else []),
+        *(f"  {place}" for place in _string_list(result.get("remaining_copies"))),
     ])
 
 
@@ -567,6 +570,10 @@ def render_explain_memory_text(explanation: Mapping[str, object]) -> tuple[int, 
             origin_lines.append(f"Came from: {origin}" + (f" (revision {revision})" if revision else ""))
         if evidence:
             origin_lines.append(f'Original words: "{evidence}"')
+        pin = parse_pin(provenance.get("commit"))
+        if pin:
+            age = describe_age(provenance.get("commits_since") if isinstance(provenance.get("commits_since"), int) else None)
+            origin_lines.append(f"True at commit: {pin[0][:7]}" + (f" ({age})" if age else ""))
         shared_by = str(provenance.get("imported_from") or provenance.get("originally_imported_from") or "")
         if shared_by:
             origin_lines.append(f"Shared by: your {shared_by} (through team sync)")

@@ -11,6 +11,7 @@ SECRET_VALUE_PATTERNS = (
     ("OpenAI API key", re.compile(r"\bsk-(?!ant-)[A-Za-z0-9_-]{20,}\b")),
     ("GitHub token", re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b")),
     ("AWS access key", re.compile(r"\bA[SK]IA[0-9A-Z]{16}\b")),
+    ("NVIDIA API key", re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}")),
     ("PyPI token", re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b")),
     ("Hugging Face token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
     ("npm token", re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b")),
@@ -206,7 +207,7 @@ def redact_secret_values(text: str, replacement: str = "[redacted-secret]") -> t
     total = 0
     redacted = text
     for label, pattern in SECRET_VALUE_PATTERNS:
-        redacted, count = pattern.subn(replacement, redacted)
+        redacted, count = pattern.subn(lambda _match: replacement, redacted)  # as written: \1 is text here
         if count:
             labels.append(label)
             total += count
@@ -222,7 +223,7 @@ def find_sensitive_filenames(
     """Find secret-looking filenames under a Link root."""
     root = target.expanduser().resolve()
     matches: list[str] = []
-    stack = [root]
+    stack = [root] if root.is_dir() else []
     while stack:
         current = stack.pop()
         for path in current.iterdir():
@@ -246,7 +247,7 @@ def iter_scannable_files(
     """Return text-like files worth scanning for secret-looking values."""
     root = target.expanduser().resolve()
     files: list[Path] = []
-    stack = [root]
+    stack = [root] if root.is_dir() else []
     while stack:
         current = stack.pop()
         for path in current.iterdir():

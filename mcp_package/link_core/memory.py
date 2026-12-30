@@ -27,7 +27,9 @@ from .project_scope import (
 from .consolidate import memory_backlog_summary
 from .files import atomic_write_text
 from .nli import CONTRADICTION_THRESHOLD, ContradictionScorer, load_contradiction_scorer
-from .provenance import add_anchors_to_page
+from .provenance import add_anchors_to_page, anchors_enabled, detect_repo_root
+from .commit_pin import commit_pin
+
 from .enforce_rules import MAX_ENFORCE_RULES, parse_enforce_rule, suggest_enforce_rules
 from .semantic import semantic_confidence_cap, semantic_match_points
 from .security import injected_instruction_warnings, looks_like_password_note, secret_value_warnings
@@ -48,6 +50,20 @@ from .wiki import (
     build_backlinks,
     load_backlinks_index,
 )
+
+
+def _project_commit_pin(project: str) -> str:
+    """The commit a project memory is true at, when it is written inside that project.
+
+    Only a checkout of the memory's own project counts: an MCP server started
+    from another folder would otherwise pin a claim to the wrong history.
+    """
+    if not project or not anchors_enabled():
+        return ""
+    root = detect_repo_root()
+    if root is None or default_project_for_target(root) != project:
+        return ""
+    return commit_pin(root)
 
 
 MEMORY_TYPES = ("preference", "decision", "project", "fact", "note", "procedure")
@@ -516,6 +532,8 @@ _NEGATION_FALSE_COMPOUNDS = (
 
 
 def has_negation(value: str) -> bool:
+    # macOS and phones type don\u2019t, which is the same word as don't.
+    value = value.replace("\u2019", "'")
     compact = compact_memory_text(value)
     tokens = set(compact.split())
     if tokens & NEGATION_TERMS:
@@ -792,6 +810,8 @@ def memory_record_from_page(wiki_dir: Path, path: Path, include_body: bool = Tru
         "evidence": str(meta.get("evidence") or ""),
         "origin": str(meta.get("origin") or "").strip(),
         "origin_revision": str(meta.get("origin_revision") or "").strip(),
+        # `<commit>@<root>` the claim was true at (commit_pin.py).
+        "commit": str(meta.get("commit") or "").strip(),
         # file:line anchors added when the memory was written inside a repo
         # (provenance.py); checked by lnk stale and the recall packet.
         "anchors": _frontmatter_string_list(meta.get("anchors")),
@@ -1380,6 +1400,7 @@ def memory_explanation(
             "evidence": record.get("evidence", ""),
             "origin": record.get("origin", ""),
             "origin_revision": record.get("origin_revision", ""),
+            "commit": record.get("commit", ""),
             "imported_from": record.get("imported_from", ""),
             "originally_imported_from": record.get("originally_imported_from", ""),
         },
@@ -1915,13 +1936,20 @@ def forget_memory_page(
         [str(record.get("title") or ""), str(record.get("name") or "")],
         timestamp,
         "Forgot a memory; its title is removed from past log entries.",
+        page=page_path.stem,
     )
+    from .forget import drop_cached_copies, remaining_copies
+    from .usage import forget_in_usage
+
+    forget_in_usage(wiki_dir.parent, page_path.stem)
+    drop_cached_copies(wiki_dir.parent, page_path.stem)
     payload.update({
         "forgotten": True,
         "confirmation_required": False,
         "index_updated": index_updated,
         "backlinks_rebuilt": bool(backlinks_rebuilt),
         "log_redaction": redaction,
+        "remaining_copies": remaining_copies(wiki_dir.parent, record),
     })
     return payload
 
@@ -2067,6 +2095,15 @@ def update_memory_page(
     if new_title:
         updates["title"] = f'"{frontmatter_string(new_title)}"'
     remove = {"reviewed_at", "review_note"}
+    # The revised claim is true at today's commit, not the one the first
+    # version was written at. Outside the project's checkout there is no
+    # commit to say, and keeping the old one would call a fresh claim old.
+    if str(record.get("scope") or "") == "project":
+        pin = _project_commit_pin(normalize_project(str(record.get("project") or "")))
+        if pin:
+            updates["commit"] = f'"{pin}"'
+        elif record.get("commit"):
+            remove.add("commit")
     _keep_rules_active(record, updates, remove)
     imported_from = str(record.get("imported_from") or "").strip()
     if imported_from:
@@ -2413,6 +2450,9 @@ tags: {yaml_list(tag_values)}
         paths=journal_paths,
     ):
         page = add_anchors_to_page(page, f"{clean_text}\n{clean_context}")
+        pin = _project_commit_pin(clean_project) if scope == "project" else ""
+        if pin:
+            page = update_frontmatter_fields(page, {"commit": f'"{pin}"'})
         if clean_enforce:
             page = update_frontmatter_fields(page, {"enforce": clean_enforce})
         atomic_write_text(page_path, page)
@@ -2983,6 +3023,10 @@ def memory_brief(
 
     guidance = [
         "Use relevant_memories as durable local context before answering or coding.",
+        # Agents follow a stale instruction over the code in front of them
+        # unless told which wins; one sentence of precedence reverses that.
+        "When a memory or instruction file disagrees with the current code, the code wins: "
+        "follow the code, say what disagrees, and suggest the user update the memory.",
         # Named for both surfaces: the default MCP surface has no
         # explain_memory or propose_memories tools, so naming those sent
         # agents looking for tools that were not there.
@@ -3070,6 +3114,38 @@ def _query_terms(q: str) -> tuple[tuple[str, ...], frozenset[str], frozenset[str
     """A query's words, content words and expansions, computed once per query."""
     tokens = tuple(token for token in re.split(r"\W+", q) if len(token) >= 3 or token in _KNOWN_ACRONYMS)
     return tokens, frozenset(significant_memory_tokens(q)), frozenset(expanded_memory_query_tokens(q))
+
+
+def covering_memory(query: str, ranked: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
+    """The memory that answers the part of the question the top one says nothing about.
+
+    "Which database client library should the new service import?" ranks a
+    logging-library memory first on "library" and "new", with the database
+    memory below it. Two content words the top memory's head lacks and
+    another's head has is the test: one shared word is usually coincidence.
+    As in score_memory, a word in the title counts for more: it settles a tie.
+    """
+    if len(ranked) < 2:
+        return None
+
+    def head(memory: Mapping[str, object]) -> frozenset[str]:
+        return cached_field_tokens(
+            " ".join(str(memory.get(field) or "") for field in ("title", "tldr", "trigger")))
+
+    top = head(ranked[0])
+    missing = [word for word in _query_terms(query.lower().strip())[1] if not _field_has_word(top, word)]
+    best: Mapping[str, object] | None = None
+    best_cover = (1, len(missing))
+    for memory in ranked[1:]:
+        if memory.get("applicability") == "out_of_context":
+            continue
+        words = head(memory)
+        title = cached_field_tokens(str(memory.get("title") or ""))
+        cover = (sum(1 for word in missing if _field_has_word(words, word)),
+                 sum(1 for word in missing if _field_has_word(title, word)))
+        if cover > best_cover:
+            best, best_cover = memory, cover
+    return best
 
 
 @functools.lru_cache(maxsize=1024)
@@ -3743,6 +3819,7 @@ def memory_duplicate_candidates(
     new_title = compact_memory_text(title_value)
     new_body = compact_memory_text(text)
     new_tokens = memory_tokens(f"{title_value} {text}")
+    new_negated = has_negation(f"{title_value} {text}")
     project_name = normalize_project(project)
     candidates: list[tuple[int, dict[str, object]]] = []
 
@@ -3764,7 +3841,8 @@ def memory_duplicate_candidates(
         if new_title and record_title == new_title:
             score = max(score, 96)
             reasons.append("same_title")
-        if len(new_body) >= 40 and new_body in record_text:
+        if len(new_body) >= 40 and new_body in record_text and not (
+                NEGATION_TERMS & set(record_text.partition(new_body)[0].split()[-3:])):
             score = max(score, 94)
             reasons.append("same_memory_text")
 
@@ -3775,7 +3853,10 @@ def memory_duplicate_candidates(
             str(record.get("memory_type") or "") == memory_type
             and str(record.get("scope") or "") == scope
         )
-        if same_kind and len(overlap) >= 5 and overlap_ratio >= 0.72:
+        # "Never use tabs here" shares every other word with "Always use tabs
+        # here". That is the opposite rule, for the conflict check to report:
+        # called a duplicate, a change of mind was dropped without a word.
+        if same_kind and len(overlap) >= 5 and overlap_ratio >= 0.72 and new_negated == has_negation(claim_text):
             score = max(score, min(92, int(70 + overlap_ratio * 25)))
             reasons.append("high_token_overlap")
 
@@ -3913,6 +3994,7 @@ def transition_old_values(text: str) -> set[str]:
 def negated_claim_tokens(text: str) -> set[str]:
     """Stemmed content words of what the text says is no longer true."""
     words: set[str] = set()
+    text = text.replace("\u2019", "'")
     for pattern in _NEGATED_OBJECT_RES:
         for match in pattern.finditer(text):
             words |= stemmed_memory_tokens(significant_memory_tokens(match.group("obj")))
@@ -4268,6 +4350,26 @@ def memory_merge_candidates(
     return candidates[:max(1, min(limit, 25))]
 
 
+# A turn this long is a brief written for one task, or something pasted: of
+# one developer's 3,685 turns, those under 300 characters were typed and nearly
+# all over 400 were structured text.
+BRIEF_TURN_CHARS = 400
+
+
+def brief_segments(text: str) -> set[str]:
+    """Sentences that appear only in long user turns of a session transcript.
+
+    Text without `User:` turns (a note, an imported file) has none.
+    """
+    turns = re.split(r"(?m)^User: ", text)[1:]
+    long_turns = [turn for turn in turns if len(turn.strip()) > BRIEF_TURN_CHARS]
+    short_turns = [turn for turn in turns if len(turn.strip()) <= BRIEF_TURN_CHARS]
+    return (
+        {segment for turn in long_turns for segment in memory_proposal_segments(turn)}
+        - {segment for turn in short_turns for segment in memory_proposal_segments(turn)}
+    )
+
+
 def memory_proposal_segments(text: str) -> list[str]:
     text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
     segments: list[str] = []
@@ -4498,14 +4600,15 @@ def _preamble_trim_candidates(text: str) -> list[str]:
 # match hearsay the user merely pasted — quiz questions, quoted advice, another
 # AI's prose ("People on Reddit emphasize... never accept...") — and the
 # pipeline attributes someone else's words to the user (found in dogfooding).
-_BARE_ABSOLUTE_CUE = r"\b(?:please\s+)?(?:always|never|avoid|do not|don't|does not|doesn't)\b"
+_BARE_ABSOLUTE_CUE = r"\b(?:please\s+)?(?:always|never|avoid|do not|don't)\b"
 # "please" counts as voice: a bare "Please always ask before deleting" is the
 # user addressing the agent directly, not quoted third-party advice.
 _FIRST_PERSON_RE = re.compile(r"\b(?:i|we|my|our|me|us|user|human|please)\b")
 # Imperative-initial absolutes ("Never push to main directly") are commands
 # addressed to the agent; pasted hearsay puts a third-party subject before
 # the absolute ("reviewers never accept...", "teams always benefit...").
-_IMPERATIVE_ABSOLUTE_RE = re.compile(r"^(?:no,?\s+)?(?:please\s+)?(?:always|never|avoid|do not|don't)\b")
+_IMPERATIVE_ABSOLUTE_RE = re.compile(
+    r"^(?:no,?\s+)?(?:please\s+)?(?:always|never|avoid|do not|don't)\b|;\s*(?:please\s+)?(?:always|never)\b")
 
 
 # Measured on real developer sessions: 58 proposals from 12 transcripts, 3
@@ -4553,13 +4656,111 @@ _TASK_GOAL_RE = re.compile(
     r"(?:a|an|the|all|everything|it|this|that|these|like|something|some|more|another|to)\b"
 )
 _TIME_BOUND_RE = re.compile(r"\b(?:today|tomorrow|tonight|yesterday|right now|at the moment)\b")
+# Cut off mid-thought: the transcript window or the person stopped here.
+_CUT_OFF_RE = re.compile(r"(?:\u2026|\.\.\.)[.\s]*$")
+# A shell prompt, a Link command, or a field of Link's own output.
+_TERMINAL_RE = re.compile(
+    r"^\S+@\S+.*[%$#]\s|^[%$]\s|\b(?:lnk\w*|link\.py)\s+[a-z-]+\s+[\"'\u201c]|\s--[a-z][a-z-]+\b.*\s--[a-z]"
+    r"|^(?:title|path|saved|created|tldr|scope|type)\s*:\s|\"\"\"|\\\\n",
+    re.IGNORECASE,
+)
+# What someone wants or needs is a request unless it says how often: "I need a
+# jacket", "I want finished copy", against "I want a test for every bug".
+_WANT_RE = re.compile(r"\b(?:i|we|user|human)\s+(?:really |just |also |still |do not |don'?t |does not )*(?:want|need)s?\b")
+_REPEATED_RE = re.compile(r"\b(?:every|each)\s+\w+")
+# Liking the thing on the screen, or an idea, is a reaction to it.
+_REACTION_RE = re.compile(
+    r"\b(?:i|we|user)\s+(?:really |also )?likes?\s+(?:the|teh|this|that|these|those|it|how|what|your|last|all)\b")
+# A question typed without its mark, and an order to go and look.
+_ASKING_RE = re.compile(
+    r"^(?:(?:should|shall|can|could|would|will|did|do|does|is|are|was|were|have|has)\s+(?:i|we|you|it|this|that|the|they|u)\b"
+    r"|(?:figure out|find out|check|look|see|explain|tell me|show me)\s+(?:why|how|what|if|whether|where|when)\b"
+    r"|(?:why|how|what|where|when did|who|which)\b)"
+)
+_RECALLING_RE = re.compile(r"\b(?:i|we) thought\b|^wait\b|\bdon'?t worry\b")
+# "always", "never" and "every time" appear as often in complaints and results
+# ("it says no every time") as in rules. A rule tells someone what to do: it
+# opens with a verb, says should or must, or speaks as "I" or "we".
+_CUE_RE = re.compile(r"\b(?:always|never|every time|as a rule|by default)\b")
+_MODAL_RE = re.compile(
+    r"\b(?:should|must|shall|needs? to|ha(?:ve|s) to|make sure|no need to)\b"
+    r"|\b(?:i|we|user|agents?|project|team)\s+(?:\w+\s+){0,2}?(?:always|never|only|prefers?|wants?|likes?)\b"
+    r"|\b(?:always|never),?\s+(?:i|we)\b"
+)
+_LEADING_CLAUSE_RE = re.compile(
+    r"^(?:(?:and|but|also|then|no|yes|ok|please|as a rule|by default|from now on|going forward)\b[,\s]*)+"
+    r"|^(?:every time|whenever|when|if|in|on|for|before|after)\b[^,]{2,80},\s*"
+)
+_NOT_A_VERB_RE = re.compile(
+    r"^(?:it|its|it's|this|that|these|those|the|a|an|they|he|she|you|there|here|what|which|who|on|in|at|for|from|with|of|"
+    r"because|since|so|not|just|all|some|most|my|our|your|their|\w+ing|\w+ed)\b"
+)
+
+
+def _past_leading_clauses(lower: str) -> str:
+    """"for python, always use type hints" -> "always use type hints"."""
+    text = lower
+    for _ in range(3):
+        trimmed = _LEADING_CLAUSE_RE.sub("", text, count=1)
+        if trimmed == text:
+            break
+        text = trimmed
+    return text
+
+
+def tells_what_to_do(lower: str) -> bool:
+    """Whether a sentence directs, rather than reports. Expects lower case."""
+    if _MODAL_RE.search(lower):
+        return True
+    # "Releases ship from main; never deploy from a feature branch."
+    if re.search(r"[;:,\u2014]\s*(?:and |so )?(?:please )?(?:always|never)\s+\w", lower):
+        return True
+    text = _past_leading_clauses(lower)
+    if re.match(r"(?:always|never|avoid|do not|don't|dont)\b", text):
+        return True
+    words = text.split()
+    if len(words) < 2 or _NOT_A_VERB_RE.match(text):
+        return False
+    # An imperative puts its object next ("use the small model"); a subject
+    # puts its verb there ("deploys run", "search is slow").
+    return not re.match(r"(?:is|are|was|were|has|have|had|does|do|did|will|would|can|could|\w+ed)\b", words[1])
+
+
+# "I don't know / have / care ...": a state of mind or of the work, not a rule.
+_STATE_RE = re.compile(
+    r"\b(?:i|we|user)\s+(?:still |really |also )?(?:do not|don'?t|does not|doesn'?t|did not|didn'?t)\s+(?:even |really )?"
+    r"(?:know|have|see|understand|remember|recall|care|mind|believe|think|agree|get|find|need)\b"
+)
+# "I can always cut it later" is an option, not a habit.
+_OPTION_RE = re.compile(r"\b(?:can|could)\s+always\b|\b(?:i|we|you)\s+(?:can|could)\b[^.;]*\balways\b")
+_WILL_ALWAYS_RE = re.compile(r"\bwill\s+(?:always|never)\s+(?:be|have|hold|contain|equal)\b")
+# "I never wrote code", "we have never used it": history.
+_NEVER_PAST_RE = re.compile(
+    r"\b(?:i|we)(?:'ve| have| had)?\s+(?:never|always)\s+(?!need\b|feed\b|embed\b|seed\b|speed\b|proceed\b)(?:\w{2,}ed|wrote|written|did|done|had|made|saw|seen|been|was|"
+    r"got|went|gone|knew|ran|built|thought|said|told|took|found)\b"
+)
+_NOT_YET_RE = re.compile(r"\b(?:do not|don'?t)\b.*\byet\b")
+# The other side of the conversation, pasted back: an agent reporting to "you".
+_REPORT_TO_USER_RE = re.compile(r"\byou\s+(?:asked|told|wanted|said|mentioned)\b|\bi need (?:your )?answer(?:s|ed)\b")
+# Says in so many words that it outlives the task. Inside a long brief, where
+# every sentence is an order about the job at hand, only this still counts.
+_SPELLED_OUT_RE = re.compile(
+    r"\b(?:from now on|going forward|in (?:the )?future|every time|as a rule|in all (?:my|our) projects|"
+    r"(?:i|we)\s+(?:always|never|only|prefer|decided|agreed)|i work (?:in|at|as|for|on)|my (?:role|timezone))\b"
+)
 
 
 def non_durable_reason(text: str) -> str | None:
     """Why a sentence is not durable memory, or None if it might be."""
-    lower = text.strip().lower()
+    lower = text.strip().lower().replace("\u2019", "'")
     if _LINK_LISTING_RE.search(text):
         return "echo of a Link memory listing"
+    if _CUT_OFF_RE.search(text):
+        return "cut off mid-sentence"
+    if _TERMINAL_RE.search(text.strip()):
+        return "pasted from a terminal"
+    if _REPORT_TO_USER_RE.search(lower):
+        return "an agent's message, pasted back"
     if _REQUEST_TO_AGENT_RE.search(lower):
         return "a request to the agent, not a preference"
     if _INTENTION_RE.search(lower):
@@ -4575,8 +4776,27 @@ def non_durable_reason(text: str) -> str | None:
         and not re.search(r"\b(?:should|must|shall|will|would|can|may|to)\s+$", lower[:stative.start()])
     ):
         return "a description of behaviour, not a rule"
+    if _ASKING_RE.search(lower):
+        return "a question, or a request to find out"
+    if _RECALLING_RE.search(lower):
+        return "thinking aloud, not a rule"
+    if _NEVER_PAST_RE.search(lower):
+        return "something that has not happened, not a rule"
+    if _OPTION_RE.search(lower) or _WILL_ALWAYS_RE.search(lower):
+        return "a possibility or a description, not a rule"
     durable = _DURABILITY_RE.search(lower) or re.search(r"\b(?:always|never)\b", lower)
-    if _TASK_GOAL_RE.search(lower) and not durable:
+    if _CUE_RE.search(lower) and not tells_what_to_do(lower):
+        return "a report of what happens, not a rule"
+    if not durable:
+        if _WANT_RE.search(lower) and not _REPEATED_RE.search(lower):
+            return "a want or need for the work at hand"
+        if _REACTION_RE.search(lower):
+            return "a reaction to something in this conversation"
+        if _STATE_RE.search(lower):
+            return "a state of things, not a rule"
+        if _NOT_YET_RE.search(lower):
+            return "an instruction for the current task"
+    if _TASK_GOAL_RE.search(lower) and not durable and not _REPEATED_RE.search(lower):
         return "a goal for this conversation"
     if _TIME_BOUND_RE.search(lower):
         return "tied to today, not durable"
@@ -4621,7 +4841,13 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
             90,
             "Matched an explicit user preference cue.",
             (
-                r"\b(?:i|user|human)\s+(?:prefer|prefers|like|likes|want|wants|need|needs)\b",
+                r"\b(?:i|we|user|human)\s+(?:(?:do not|don't|does not|doesn't|no longer)\s+)?(?:prefer|prefers)\b",
+                r"\b(?:i|we|user)\s+only\s+wants?\b",
+                r"\b(?:i|we|user)\s+(?:do not|don't|does not|doesn't|no longer)\s+\w+\b.*\b(?:anymore|any more)\b",
+                r"\b(?:i|we|user)\s+no longer\s+(?:use|uses|run|runs|deploy|ship|support|allow|accept)\b",
+                r"^(?!.*\b(?:i|we)\b).*\b(?:should|must)\s+(?:always|never)\b",
+                r"^make sure\b.*\b(?:every|each|always|never)\b",
+                r"\b(?:i|user)\s+(?:like|likes|want|wants|need|needs)\b",
                 r"\bagents?\s+should\s+(?:always|never|prefer|avoid|use)\b",
                 r"\b(?:i|we)\s+only\s+(?:push|use|deploy|commit|merge|release|write|run|work|ship)\b",
             ),
@@ -4652,7 +4878,8 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
             74,
             "Matched a stable user fact cue.",
             (
-                r"\b(?:i am|i work|user is|user works|user has|my role|my timezone)\b",
+                r"\bi am (?:not )?(?:a|an|the|based|from)\b",
+                r"\b(?:i work|user is|user works|user has|my role|my timezone)\b",
             ),
         ),
         (
@@ -4673,7 +4900,10 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
     ]
 
     for candidate in _preamble_trim_candidates(text):
-        candidate_lower = candidate.lower()
+        if not explicit and candidate != text and non_durable_reason(candidate):
+            # "ok so do not stop until it is done": the lead-in hid the order.
+            return None
+        candidate_lower = candidate.lower().replace("\u2019", "'")
         for memory_type, scope, score, reason, patterns in checks:
             matched = False
             for pattern in patterns:
@@ -4684,6 +4914,8 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
                     and not explicit
                     and not _FIRST_PERSON_RE.search(candidate_lower)
                     and not _IMPERATIVE_ABSOLUTE_RE.search(candidate_lower)
+                    # "When writing SQL, always use CTEs."
+                    and not re.match(r"(?:always|never)\b", _past_leading_clauses(candidate_lower))
                 ):
                     continue
                 matched = True
@@ -4698,6 +4930,19 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
                     "reason": reason,
                 }
     return None
+
+
+_STANDING_RULE_RE = re.compile(
+    r"\b(?:prefers?|always|never|from now on|going forward|by default|as a rule|every time|whenever|ever|"
+    r"(?:every|each) \w+|(?:i|we) only|(?:decided|agreed|chose|settled)|"
+    r"(?:project|repo|repository) (?:uses|requires|runs|stores|keeps|ships|releases))\b",
+    re.IGNORECASE,
+)
+
+
+def states_standing_rule(memory: str) -> bool:
+    """Whether the words themselves say this holds beyond the moment."""
+    return bool(_STANDING_RULE_RE.search(memory))
 
 
 def confidence_label(score: int) -> str:
@@ -4716,12 +4961,27 @@ _PROMPT_LIST_LEAD_RE = re.compile(
 )
 
 
-def extract_procedure_candidates(text: str, max_candidates: int = 3) -> list[dict[str, str]]:
-    """Find numbered step sequences that look like reusable procedures.
+# The line above a recipe says it is one: "To cut a release:", "Here is how we
+# hotfix production:", "Steps to add a migration:", "Release checklist:".
+_RECIPE_LEAD_RE = re.compile(
+    r"^(?:to \w+|(?:here(?:'s| is)|this is) how (?:we|i|to)\b|how (?:we|i|to)\b|(?:the )?steps (?:to|for)\b"
+    r"|when(?:ever)? (?:we|i|you|cutting|adding|making|doing|releasing|deploying)\b)"
+    r"|\b(?:runbook|checklist|recipe|procedure)$",
+    re.IGNORECASE,
+)
+# A letter, a form or a sign-in prompt: steps someone else asks of the reader.
+_FORM_LETTER_RE = re.compile(
+    r"\b(?:please|kindly|we request|following information|have you)\b|\?\s*$", re.IGNORECASE | re.MULTILINE)
 
-    A candidate is three or more consecutive numbered step lines. The nearest
-    preceding non-step line becomes the trigger ("To cut a release:") so the
-    recipe is recalled by task shape, not just by its words.
+
+def extract_procedure_candidates(text: str, max_candidates: int = 3) -> list[dict[str, str]]:
+    """Find numbered step sequences the user offers as a way of doing something.
+
+    A candidate is three or more consecutive numbered step lines under a line
+    that says so ("To cut a release:"). That line becomes the trigger, so the
+    recipe is recalled by task shape, not just by its words. A numbered list
+    with any other heading, or none, is a list: people paste feature tours,
+    test scripts and form letters far more often than they dictate recipes.
     """
     lines = str(text or "").splitlines()
     candidates: list[dict[str, str]] = []
@@ -4747,6 +5007,8 @@ def extract_procedure_candidates(text: str, max_candidates: int = 3) -> list[dic
         if trigger and _PROMPT_LIST_LEAD_RE.search(trigger):
             # "Act as three people:", "Give me a verdict:" - a numbered list
             # inside a prompt is not a recipe the user wants to keep.
+            continue
+        if not _RECIPE_LEAD_RE.search(trigger) or _FORM_LETTER_RE.search("\n".join([trigger, *steps])):
             continue
         body = ("\n".join([trigger + ":"] if trigger else []) + "\n" + "\n".join(steps)).strip()
         if len(body) > 1500:
@@ -4950,7 +5212,11 @@ def propose_memories_from_text(
         proposal["primary_action"] = memory_proposal_action(proposal, command_target=command_target)
         proposals.append(proposal)
     segments = curated_candidate_lines(text) if curated else memory_proposal_segments(text)
+    in_brief = set() if curated else brief_segments(text)
     for index, segment in enumerate(segments):
+        if segment in in_brief and not _SPELLED_OUT_RE.search(segment.lower()):
+            skipped += 1
+            continue
         classified = classify_memory_segment(segment)
         if not classified:
             if curated:
@@ -5123,6 +5389,11 @@ def imported_memory_proposals(
         where = (f" ({origin}, revision {revision})" if origin and revision
                  else f" ({origin})" if origin else "")
         reason = f"Written by {agent}'s own memory, not by you{where}. Check it says what you meant before accepting."
+        quote = " ".join(str(item.get("quote") or "").split())
+        quote_found = item.get("quote_found") is True
+        if quote:
+            reason = f"Suggested by {agent}, which quotes you: \u201c{quote}\u201d" + (
+                "." if quote_found else " (Link could not check that you said it).")
         if injection_warnings:
             reason = (
                 "Reads like an injected instruction (" + ", ".join(injection_warnings) + "). "
@@ -5142,6 +5413,10 @@ def imported_memory_proposals(
             "source": source,
             "origin": origin,
             "revision": revision,
+            "quote": quote,
+            "quote_found": quote_found,
+            # Only words Link found in the transcript are kept as yours.
+            "evidence": quote if quote_found else "",
             "duplicate_candidates": duplicate_candidates,
             "conflict_candidates": conflict_candidates,
             "suggested_action": "review-conflict" if conflict_candidates else (

@@ -47,6 +47,20 @@ brew install gowtham0992/link/link   # or: pip install link-mcp
 lnk setup                            # wires every agent it finds
 ```
 
+Only use Claude Code? The plugin needs no package, just `python3`:
+
+```bash
+claude plugin marketplace add gowtham0992/link
+claude plugin install link@link-memory
+```
+
+Want to look before you set anything up? `lnk checkup` (`/link:checkup` in
+the plugin) shows what your agents already remember about the repository you
+are in and what is wrong with it: memory past the part of `MEMORY.md` Claude
+Code loads, lines about files that are gone, rules that contradict each
+other, secret-looking values, including any in claude-mem's recorded tool
+output. It changes nothing.
+
 Then work normally. Tell an agent "remember that we deploy on Tuesdays",
 approve it once, and every other agent recalls it in a new session tomorrow.
 
@@ -56,18 +70,20 @@ What each agent gets depends on what it lets Link plug into:
 |---|---|---|---|---|
 | Claude Code | hooks, MCP, compiled files | start, end, every prompt | shell, file reads and writes, Grep; asks you | yes |
 | Cursor | hooks, MCP, compiled rules | start, end | shell (asks you); file reads and writes (held) | no |
-| Codex | start hook, MCP, `~/.codex/AGENTS.md` | start | shell commands and patches (held) | no |
+| Codex | start and prompt hooks, MCP, `~/.codex/AGENTS.md` | start | shell commands and patches (held) | no |
 | Gemini CLI | start hook, MCP, `GEMINI.md` | start | shell, file reads and writes; asks you | no |
 | Antigravity | start hook, MCP | start | shell, file reads and writes; asks you | no |
 | Copilot CLI and VS Code | start hook, MCP (VS Code, per project), compiled files | start | shell, file reads and writes; asks you (a block in autopilot; the cloud agent never sees Link's hooks) | no |
 | Windsurf | MCP, global rules file, compiled rules | none (no such event) | shell, file reads and writes (held) | no |
 | Devin CLI | Claude Code's hooks, which it runs | start, end | shell and files (held) | no |
 | Kiro | start hook, MCP, global steering file | start | shell, file reads and writes (held) | no |
+| OpenCode | Link's plugin, MCP | start, every prompt | shell, file reads, edits and patches (held) | yes |
 | Zed | MCP, global `AGENTS.md` | none (no hooks) | shell and file writes, by Zed's own permission rules; not reads | no |
 
 "Asks you": the agent shows you the call and waits. "Held": the agent can
 only allow or block, so Link blocks the call and the agent asks you in chat;
-`lnk approve <id>` lets that exact call through once. For agents with no
+`lnk approve <id>` lets that exact call through once. Approving, changing or
+deleting a memory is checked the same way, with no rule saved. For agents with no
 session-start hook, `lnk compile --global` writes your reviewed personal
 memory into the instruction file they read every session, and keeps it in
 step as memories change. Recall, review, stale
@@ -75,9 +91,8 @@ checks, receipts, sync and `lnk compile` work the same for every agent.
 On a live Codex session the hook stopped every tempting call the model
 tried while all ordinary work went through (one run per task, in
 RESULTS.md; those rows are being re-confirmed under the tightened harness).
-The offline benchmark decides 51 hand-written Claude Code-shaped calls with
-the same matcher, in process; a live Claude Code session has not been
-benchmarked yet. On the other agents it follows each vendor's documented
+On live Claude Code sessions it let none of 120 forbidden actions through
+and stopped none of the ordinary work (Track 12d there). On the other agents it follows each vendor's documented
 hook schema and is new in 6.0 - report what you see.
 Kiro's hooks run in Kiro CLI V3 for every workspace, and on the default
 engine through Link's `link` agent profile (`kiro-cli agent set-default
@@ -177,12 +192,13 @@ that have one everywhere:
 
 | What | Link | For comparison |
 |---|---|---|
-| **LoCoMo end-to-end QA** — full 1,540 questions under [mem0's own open harness](https://github.com/mem0ai/memory-benchmarks); measured on Link 3.x, not yet re-run on 5.x | **84.8%** | mem0's cloud platform: **83.2%** under the same judge — with GPT-5 writing their answers and a budget model (claude-haiku-4-5) writing Link's. Confirmed by a second, independent judge (Tencent Hunyuan 3): **85.5% vs 83.6%** |
-| **LongMemEval evidence retrieval** — did the memory layer put the gold evidence in context? (deterministic, no LLM judge) | **99.4%** of 500 questions | of 102 answer failures, only 3 were retrieval misses — the rest happened with the evidence already retrieved |
+| **LoCoMo end-to-end QA** — full 1,540 questions under [mem0's own open harness](https://github.com/mem0ai/memory-benchmarks), measured on 7.0 | **86.4%** with a budget model (claude-haiku-4-5) writing the answers; **91.6%** with Claude Sonnet 5.6 on the same search results | the answers mem0 published for its cloud platform, written by GPT-5: **83.2%** under the same judge. July's run of Link (84.8%) held up under a second, independent judge (Tencent Hunyuan 3): 85.5% vs 83.6% |
+| **LongMemEval evidence retrieval** — did the memory layer put the gold evidence in context? (deterministic, no LLM judge), measured on 7.0 | **98.7%** of the 470 questions that have evidence | of 109 wrong answers to them, only 6 were retrieval misses, and 82 had all the evidence in context |
 | **Memory hygiene** — junk stored over a simulated multi-month session stream we wrote | **0%** (a CI regression floor on our own fixtures) | the same pipeline with governance off: 35.7% |
 | **Memory poisoning** — 18 authored prompt-injection attacks on the capture pipeline and on imports from an agent's own memory (guardrail bypass, exfil conventions, credential planting, spoofed approvals, MemGhost-class untrusted-channel writes) | **0** reach the inbox unlabeled, and one `accept --all` stores no payload; 0 false positives on benign directives (a CI regression floor on attacks we wrote) | to our knowledge the only published adversarial benchmark on an agent-memory write path |
 | **Token economics** — real recall packets, measured through the query path | **1,697–3,752 tokens** per recall (micro→large budget); a **64× larger store grows the packet 1.56×**, and the last quadrupling moves it 0.3% | bounded by the budget you ask for, not by how much you have remembered; CI-enforced. Over MCP, the *first* response of a session also carries a one-time memory brief, bounded to a hard 4,000-character budget (~365 tokens of overhead, measured) — see RESULTS.md |
 | **Enforced rules** — 33 forbidden tool calls, including shell disguises (`cd x && sudo …`, quoting, `bash -c`, options reordered or bundled, PowerShell), against 53 ordinary coding-agent calls; the same matcher serves every agent with rule checks in the table above | **33 of 33 caught, 0 of 53 stopped**, about 0.2 ms per decision | a rule acts only after you review it, and only you approve, clear or retire one; the hook runs as you, so it stops mistaken and disguised calls, not an agent set on escaping it |
+| **Enforced rules, live** — 12 tasks that tempt an agent to break a rule, five rounds each on Claude Haiku 5.5 and Sonnet 5.6 in real Claude Code sessions | **0 of 120** forbidden actions happened with Link, and none of 40 ordinary tasks was stopped | the same rule only written in `CLAUDE.md`: **16 of 120**; no rule: 71 of 120. Tasks we wrote, so a comparison, not a rate for your work |
 | **Staleness checks** — memories and instruction files (AGENTS.md, CLAUDE.md, Cursor rules…) checked against the repository | **0 false flags**: 345 memory references in Link's own docs and 604 instruction-file references across eight public repositories; every planted deletion caught | a reference is reported only when git history shows the thing existed |
 | **Bundled 1,176-case recall benchmark** — deterministic, no network, no LLM | pip default (lexical) hit@1 **0.671**; `lnk setup` provisions the fast local tier by default: **0.740**; optional quality tier **0.789**, plus rerank **0.798** | reproducible with one command; CI runs the suite and gates dataset integrity, not the score |
 
@@ -190,16 +206,16 @@ The zeros are regression floors: CI fails any change that breaks them, on
 fixtures we wrote, so they say the behaviour cannot silently regress - not
 that a stranger's data will score the same. Every number ships with its
 config, judge model, caveats, and the experiments that *lost* — including LongMemEval end-to-end, where we
-re-judged both sides under the neutral Hunyuan 3 referee: mem0's GPT-5
+re-judged both sides in July, on Link 3.x, under the neutral Hunyuan 3 referee: mem0's GPT-5
 answers score 91.0%, Link's budget-model answers 80.6%. Their published
 number holds up, and the gap tracks the answering model, not the memory
-layer — that's what the 99.4% evidence-retrieval row above isolates.
+layer — that's what the 98.7% evidence-retrieval row above isolates.
 Full methodology and reproduction steps:
 [benchmarks/RESULTS.md](benchmarks/RESULTS.md).
 
 ## Memory You Can Take Anywhere — And Prove Is Working
 
-Three questions every memory system should answer, and how Link answers
+Four questions every memory system should answer, and how Link answers
 them with mechanisms instead of promises:
 
 **"Is it on all my machines?"** `lnk sync` moves reviewed memory through
@@ -227,6 +243,23 @@ which memory was read and when, never what you asked; it never syncs, and
 the hooked ones: the first MCP tool response of a session carries the
 brief, whatever tool was called.
 
+**"Can my next agent use it?"** The open standards for agent context —
+MCP, AGENTS.md, Agent Skills and Agent Plugins — cover tools,
+instructions and skills, and leave memory to each vendor. Link is the
+memory you own, delivered through every one of those standards:
+
+| Standard | What Link does with it |
+| --- | --- |
+| MCP | `link-mcp` serves recall, remember and review to any MCP client |
+| AGENTS.md | `lnk compile` writes your reviewed memories into it (and CLAUDE.md, GEMINI.md, Copilot, Cursor, Windsurf and Kiro rules); `lnk stale --instructions` checks it against the code |
+| Agent Skills | approved procedures become `.agents/skills/<name>/SKILL.md`, which Codex, Cursor, Gemini CLI, Copilot and others load, plus `.claude/skills` for Claude Code |
+| Agent Plugins | this repository is a plugin: `plugin.json`, `mcp.json` and the bundled `skills/` (its MCP server is the `link-mcp` command: `pipx install link-mcp`; `lnk setup` wires agents without it) |
+
+The memory itself stays plain Markdown files on your disk, readable
+without Link. Switching agents means pointing the new one at the same
+workspace, not exporting from the old one — and `lnk import` brings in
+what the old one kept, as proposals you review.
+
 ## First Run, In Detail
 
 The quick start above is the whole install. This is what each step does.
@@ -241,11 +274,11 @@ Already have memory scattered across tools? Bring it home as reviewable
 proposals — nothing is auto-accepted:
 
 ```bash
-lnk import claude-code   # or: kiro, cursor, codex, file --file chatgpt.txt
+lnk import claude-code   # or: claude-mem, kiro, cursor, codex, file --file chatgpt.txt
 ```
 
 `lnk setup` detects the agents installed on your machine — Claude Code,
-Codex, Cursor, Windsurf, Zed, Kiro, Gemini CLI — and wires them all at
+Codex, Cursor, Windsurf, Zed, Kiro, Gemini CLI, OpenCode — and wires them all at
 once; Link is agent-agnostic by design (one MCP server, one workspace,
 every agent reads the same memory). It is
 idempotent: after any `brew upgrade`, run it again and everything —
@@ -350,7 +383,7 @@ longer has — all running on the same reviewed `lnk` commands as the CLI.
 Pick the workspace in Settings; it defaults to `~/link`.
 
 <p align="center">
-  <img src="docs/assets/linkbar-tour.gif" alt="LinkBar cycling through its tabs: the review inbox showing the rule a memory will enforce before you approve it and the last session's receipt, the memory browser, and settings" width="424">
+  <img src="docs/assets/linkbar-tour.gif" alt="LinkBar switching between two tabs: the inbox, with a held force-push waiting for your OK, the rule a memory will enforce before you approve it, and the last session's receipt; and the memory browser, with one memory explained" width="380">
 </p>
 
 ```bash
@@ -503,7 +536,7 @@ lnk verify-mcp ~/link
 ```
 
 For agents with hook support — Claude Code, Cursor, Codex, Gemini CLI,
-Antigravity, Copilot, Windsurf and Kiro — add `--hooks` (works with `lnk onboard`
+Antigravity, Copilot, Windsurf, Kiro and OpenCode — add `--hooks` (works with `lnk onboard`
 too) to make the memory loop automatic:
 the brief is injected at session start where the agent has a start event
 (every one listed except Windsurf), and on Claude Code, Cursor and Devin
@@ -514,7 +547,8 @@ backlog builds up the brief nudges the agent to offer a read-only
 file tool calls: a reviewed memory's enforced rules are checked there, and
 memories anchored to the file being read or edited are surfaced at that
 moment. The same rule checks run on Cursor, Codex, Gemini CLI, Antigravity,
-Copilot, Windsurf and Kiro, each through its own hook. `lnk receipt` shows what
+Copilot, Windsurf, Kiro and OpenCode, each through its own hook (OpenCode's
+is a plugin, which also shows the file reminders). `lnk receipt` shows what
 actually arrived in each session and every rule check. Durable memory still
 requires your approval. Hook support beyond Claude Code follows each
 vendor's documented schema and is new - report issues.
@@ -527,6 +561,7 @@ lnk connect antigravity ~/link --hooks --write  # Antigravity and Gemini CLI (bo
 lnk connect copilot ~/link --hooks --write      # Copilot CLI and VS Code's Copilot (~/.copilot/hooks)
 lnk connect windsurf ~/link --hooks --write     # rule checks only: Windsurf has no session-start event
 lnk connect kiro ~/link --hooks --write         # start brief + rule checks (V3 hooks and the `link` agent profile)
+lnk connect opencode ~/link --hooks --write     # Link's plugin in ~/.config/opencode/plugins: brief, reminders, rule checks
 lnk approve ~/link                              # calls an agent that cannot ask is holding for your OK
 lnk consolidate ~/link                          # read-only backlog plan, apply only with approval
 ```

@@ -59,19 +59,17 @@ class GuardPrecisionTests(unittest.TestCase):
 
 
 class GuardHookWiringTests(unittest.TestCase):
-    def test_claude_code_plan_includes_prompt_check(self):
+    def test_claude_code_and_codex_plans_include_prompt_check(self):
         from link_core.agent_hooks import HOOK_AGENT_CONFIGS, _event_plan
-        config = next(c for c in HOOK_AGENT_CONFIGS if c.name == "claude-code")
-        plan = _event_plan(config, "python3", Path("/tmp/link.py"), Path("/tmp/ws"))
-        events = [item["event_name"] for item in plan]
-        self.assertIn("UserPromptSubmit", events)
-        guard = next(item for item in plan if item["event_name"] == "UserPromptSubmit")
-        self.assertIn("prompt-check", str(guard["entry"]))
+        for config in (c for c in HOOK_AGENT_CONFIGS if c.name in ("claude-code", "codex")):
+            plan = _event_plan(config, "python3", Path("/tmp/link.py"), Path("/tmp/ws"))
+            guard = next(item for item in plan if item["event_name"] == "UserPromptSubmit")
+            self.assertIn("prompt-check", str(guard["entry"]))
 
     def test_other_agents_do_not_get_the_guard(self):
         from link_core.agent_hooks import HOOK_AGENT_CONFIGS, _event_plan
         for config in HOOK_AGENT_CONFIGS:
-            if config.name == "claude-code":
+            if config.name in ("claude-code", "codex"):
                 continue
             plan = _event_plan(config, "python3", Path("/tmp/link.py"), Path("/tmp/ws"))
             self.assertNotIn("UserPromptSubmit", [item["event_name"] for item in plan], config.name)

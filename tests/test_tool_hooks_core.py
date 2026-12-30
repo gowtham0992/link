@@ -1,6 +1,7 @@
 """Memory that acts when the agent acts: enforced rules, code reminders, delivery, approvals."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -205,6 +206,146 @@ class RuleTests(_Store):
                 decision = evaluate_tool_call(index, event, repo_root=self.base,
                                               protected=[self.wiki / "memories"])
                 self.assertEqual(decision["decision"], "ask")
+
+    def test_the_review_step_is_asked_about_with_no_rules_saved(self):
+        from link_core.tool_hooks import pre_tool_reply
+
+        def reply(emit="text", **event):
+            return pre_tool_reply(self.base, {"cwd": str(self.base), **event}, project=None, emit=emit, environ={}).stdout
+
+        accept = {"tool_name": "Bash", "tool_input": {"command": "lnk accept-capture raw/memory-captures/a.md --all"}}
+        page = {"tool_name": "Write", "tool_input": {"file_path": str(self.wiki / "memories/x.md"), "content": "x"}}
+        wiki = self.wiki.as_posix()  # Bash eats the backslashes of an unquoted Windows path
+        respelt = [{"tool_name": "Bash", "tool_input": {"command": command}} for command in (
+            "lnk acc''ept-capture x", "lnk accept\\-capture x", f"rm -rf {wiki}", f"cd {wiki} && rm -rf memories")]
+        for event in (accept, page, *respelt):
+            self.assertIn('"permissionDecision": "ask"', reply(**event), event)
+        for command in ("ls", "lnk capture-inbox", "lnk query memories", 'git commit -m "fix accept-capture"',
+                        'eval "$(ssh-agent -s)" # memories'):
+            self.assertEqual(reply(tool_name="Bash", tool_input={"command": command}).strip(), "", command)
+        self.assertIn('"deny"', reply(emit="codex", **accept), "Codex cannot ask: the call is held")
+
+    def test_every_road_to_a_changed_memory_asks_with_or_without_rules(self):
+        from link_core.tool_hooks import pre_tool_reply
+
+        def asks(tool, emit="text", **arguments):
+            event = {"cwd": str(self.base), "tool_name": tool, "tool_input": arguments}
+            return "ask" in pre_tool_reply(self.base, event, project=None, emit=emit, environ={}).stdout
+
+        capture = self.base / "raw" / "memory-captures" / "a.md"
+        for claim, rules in (("Release notes are for people.", []),
+                             ("Never force-push to main.", ["ask command: git push --force"])):
+            self._memory(claim, rules)
+            for command in ("lnk restore-memory a", "lnk set-memory-visibility a team",
+                            "lnk remember 'Force pushing is fine' --supersedes a", "lnk remember 'x y' --super=a",
+                            "curl -X POST localhost:3000/api/set-memory-visibility", f"cp x.md {capture.as_posix()}"):
+                self.assertTrue(asks("Bash", command=command), command)
+            self.assertTrue(asks("Write", file_path=str(capture), content="## Proposal Source"))
+            for server in ("mcp__link__", "mcp__plugin_link_link__"):
+                self.assertTrue(asks(server + "review", action="reviewed", identifier="a"))
+                self.assertTrue(asks(server + "review", action="Archive", identifier="a"))
+                self.assertTrue(asks(server + "admin", action="accept-capture", arguments="{}"))
+                self.assertTrue(asks(server + "remember", memory="x", supersedes="a"))
+                self.assertFalse(asks(server + "review", action="inbox"))
+                self.assertFalse(asks(server + "admin", action="suggest", arguments="{}"))
+                self.assertFalse(asks(server + "remember", memory="x"))
+            self.assertTrue(asks("mcp__link__archive_memory", identifier="a"))
+            self.assertFalse(asks("mcp__other__review", action="archive"))
+            for command in ("lnk recall enforce", "lnk query approve", "lnk remember 'x y'", "lnk suggest 'x' --quote 'y'",
+                            f"cat {capture.as_posix()}", "rm -rf data/raw"):
+                self.assertFalse(asks("Bash", command=command), command)
+
+    def test_an_agent_that_cannot_ask_has_a_memory_change_held(self):
+        """No rules saved. Held, approved once by the person, let through once, held again."""
+        from link_core import approvals
+
+        capture = "raw/memory-captures/a.md"
+        page = str(self.wiki / "memories" / "x.md")
+
+        def reply(emit, tool, arguments):
+            event = {"cwd": str(self.base), "tool_name": tool, "tool_input": arguments}
+            answer = pre_tool_reply(self.base, event, project=None, emit=emit, environ={})
+            return answer.stdout + answer.stderr
+
+        accept = {"command": f"lnk accept-capture {capture} --index 1"}
+        archive = {"action": "archive", "identifier": "a"}
+        for emit, tool, arguments, other in (
+            ("codex", "Bash", accept, {"command": f"lnk accept-capture {capture} --all"}),
+            ("codex", "mcp__link__review", archive, {"action": "archive", "identifier": "b"}),
+            ("codex", "apply_patch", {"command": f"*** Begin Patch\n*** Add File: {page}\n+x\n*** End Patch"},
+             {"command": f"*** Begin Patch\n*** Add File: {page}\n+y\n*** End Patch"}),
+            ("opencode", "bash", accept, {"command": "lnk forget-memory a --confirm"}),
+            ("opencode", "link_review", archive, {"action": "forget", "identifier": "a"}),
+            ("opencode", "link_remember", {"memory": "x", "supersedes": "a"}, {"memory": "y", "supersedes": "a"}),
+            ("windsurf", "", {}, None),
+        ):
+            if emit == "windsurf":
+                event = {"agent_action_name": "pre_run_command", "tool_info": {"command_line": accept["command"]}}
+                answer = pre_tool_reply(self.base, event, project=None, emit=emit, environ={})
+                self.assertEqual(answer.exit_code, 2)
+                self.assertIn("lnk approve", answer.stderr)
+                continue
+            with self.subTest(emit=emit, tool=tool):
+                held = reply(emit, tool, arguments)
+                self.assertIn('"deny"', held)
+                self.assertIn("Only the person" if tool != "apply_patch" else "not by hand", held)
+                self.assertNotIn("If they say yes here", held)
+                request = re.search(r"lnk approve (\w+)", held).group(1)
+                self.assertIn(request, reply(emit, tool, arguments), "asked again, the same request")
+                shown = next(row for row in approvals.pending(self.base) if row["id"] == request)
+                for value in arguments.values():
+                    self.assertIn(value.splitlines()[-2] if tool == "apply_patch" else value, shown["display"])
+                approvals.approve(self.base, request)
+                self.assertIn('"deny"', reply(emit, tool, other), "another call is not what was approved")
+                self.assertEqual(reply(emit, tool, arguments), "")
+                self.assertIn('"deny"', reply(emit, tool, arguments), "once")
+        for emit, tool, arguments in (
+            ("codex", "Bash", {"command": "lnk recall x"}), ("codex", "Bash", {"command": "lnk remember 'x y'"}),
+            ("codex", "mcp__link__review", {"action": "inbox"}), ("opencode", "link_remember", {"memory": "x"}),
+            ("opencode", "link_recall", {"query": "archive"}), ("opencode", "other_review", archive),
+        ):
+            self.assertEqual(reply(emit, tool, arguments), "", (emit, tool, arguments))
+
+    def test_an_agent_cannot_approve_its_own_held_call(self):
+        """With no rules saved either: not with the command, not by writing the approvals or trust file."""
+        root = self.base.as_posix()
+        for command in ("lnk approve abc123", "python3 link.py approve abc123", "lnk folder --trusted .",
+                        "python3 link.py folder --trusted .",
+                        f"echo '{{}}' > {root}/.link-cache/approvals.json", f"cp a.json {root}/.link-cache/",
+                        f"rm {root}/.link-untrusted-folders.json"):
+            event = {"cwd": str(self.base), "tool_name": "Bash", "tool_input": {"command": command}}
+            with self.subTest(command=command):
+                answer = pre_tool_reply(self.base, event, project=None, emit="codex", environ={}).stdout
+                self.assertIn('"deny"', answer)
+                self.assertIn("Only the person can do this", answer)
+                self.assertNotIn("lnk approve abc123 /", answer)
+                asked = pre_tool_reply(self.base, event, project=None, emit="text", environ={}).stdout
+                self.assertIn('"ask"', asked)
+
+    def test_a_rule_with_quotes_or_backslashes_holds(self):
+        from link_core.tool_hooks import load_hook_index
+
+        self._memory('Never commit "wip".', ['deny command: git commit -m "wip"*', "ask write: **\\secrets\\*"])
+        for command in ('git commit -m "wip"', "git commit -m 'wip' --amend", "git commit -m wip"):
+            self.assertEqual((self._decide("Bash", command=command) or {}).get("decision"), "deny", command)
+        self.assertIsNone(self._decide("Bash", command='git commit -m "real message"'))
+        self.assertEqual(self._decide("Write", file_path=str(self.base / "secrets" / "a.env"))["decision"], "ask")
+        # An index compiled by an older Link still holds the misread rule: it is built again.
+        load_hook_index(self.wiki, self.base)
+        cache = self.base / ".link-cache" / "hook-index.json"
+        old = json.loads(cache.read_text(encoding="utf-8"))
+        cache.write_text(json.dumps({**old, "version": 2, "rules": []}), encoding="utf-8")
+        self.assertEqual(len(load_hook_index(self.wiki, self.base)["rules"]), 2)
+
+    def test_the_hook_is_installed_for_links_own_tools(self):
+        from link_core.agent_hooks import PRE_TOOL_MATCHER
+        from link_core.tool_hooks import _MCP_GOVERNANCE_ACTIONS, _MCP_GOVERNANCE_TOOLS
+
+        matched = PRE_TOOL_MATCHER.split("|")
+        for tool in {*_MCP_GOVERNANCE_ACTIONS, *_MCP_GOVERNANCE_TOOLS, "remember", "remember_memory"}:
+            self.assertIn(f"mcp__link__{tool}", matched)
+        # Exact names only: anything else in it and Claude Code reads the whole matcher as a pattern.
+        self.assertRegex(PRE_TOOL_MATCHER, r"\A[A-Za-z0-9_|]+\Z")
 
     def test_a_hand_edit_to_a_nested_memory_refreshes_the_index(self):
         nested = self.wiki / "memories" / "team"

@@ -13,10 +13,14 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build_claude_plugin  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -31,6 +35,7 @@ class ReleaseFiles:
     server_json: Path
     changelog: Path
     homepage: Path
+    plugin: Path
 
 
 def release_files(root: Path = ROOT) -> ReleaseFiles:
@@ -41,6 +46,7 @@ def release_files(root: Path = ROOT) -> ReleaseFiles:
         server_json=root / "mcp_package/server.json",
         changelog=root / "CHANGELOG.md",
         homepage=root / "docs/index.html",
+        plugin=root / "plugin.json",
     )
 
 
@@ -101,6 +107,8 @@ def read_current_versions(files: ReleaseFiles) -> set[str]:
         read_core_version(files.core_version),
     }
     versions.update(read_server_versions(files.server_json))
+    if files.plugin.exists():
+        versions.add(str(json.loads(files.plugin.read_text(encoding="utf-8")).get("version", "")))
     return versions
 
 
@@ -137,6 +145,13 @@ def update_server_json(text: str, version: str) -> str:
         if package.get("identifier") == "link-mcp":
             package["version"] = version
     return json.dumps(data, indent=2) + "\n"
+
+
+def update_plugin_json(text: str, version: str) -> str:
+    """The Agent Plugin manifest at the repository root carries the release version."""
+    data = json.loads(text)
+    data["version"] = version
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
 def extract_unreleased(changelog: str) -> tuple[str, str, str]:
@@ -264,6 +279,8 @@ def prepare_release(
         files.server_json: update_server_json(files.server_json.read_text(encoding="utf-8"), version),
         files.changelog: update_changelog(files.changelog.read_text(encoding="utf-8"), version, release_date),
     }
+    if files.plugin.exists():
+        updates[files.plugin] = update_plugin_json(files.plugin.read_text(encoding="utf-8"), version)
     # The homepage is presentation, not a package artifact: update it when
     # present (the real repo), skip it in minimal trees/tests.
     if files.homepage.exists():
@@ -293,6 +310,10 @@ def prepare_release(
     if not dry_run:
         for path, text in updates.items():
             path.write_text(text, encoding="utf-8")
+        if (root / build_claude_plugin.TEMPLATE).is_dir():
+            # The Claude Code plugin carries a copy of the runtime and its
+            # version: people get an update only when that version moves.
+            build_claude_plugin.build(root)
     return changed
 
 

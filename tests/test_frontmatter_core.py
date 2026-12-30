@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp_package"))
 
 from link_core.frontmatter import (  # noqa: E402
+    yaml_list,
     frontmatter_string,
     parse_frontmatter,
     update_frontmatter_fields,
@@ -46,6 +47,26 @@ class FrontmatterCoreTests(unittest.TestCase):
         self.assertIn("review_status: pending", updated)
         self.assertNotIn("reviewed_at:", updated)
         self.assertTrue(updated.endswith("\nBody\n"))
+
+
+def read(text: str) -> dict[str, object]:
+    return parse_frontmatter(f"---\n{text}\n---\n")[0]
+
+
+class RoundTripTests(unittest.TestCase):
+    def test_every_value_comes_back_as_it_was(self):
+        for value in ("plain", 'No "wip" commits', '"', '""', "ends with \\", "C:\\tmp\\*", "\\n is not a newline",
+                      '\\"', "it's", "'single'", "a, b", "[x]", "x: y", "# not a comment", '日本 "語"', '","',
+                      'deny command: git commit -m "wip"*'):
+            meta = read(f'title: "{frontmatter_string(value)}"\nenforce: {yaml_list([value, "next"])}')
+            self.assertEqual(meta["title"], value)
+            self.assertEqual(meta["enforce"], [value, "next"])
+
+    def test_lists_a_person_wrote_by_hand(self):
+        for raw, items in (("[a, b]", ["a", "b"]), ("['a', \"b\"]", ["a", "b"]), ("[]", []), ("[a,,b]", ["a", "b"]),
+                           ('["x" y, z]', ['"x" y', "z"]), ('["open, z]', ['"open', "z"]), ("[C:\\tmp, d]", ["C:\\tmp", "d"]),
+                           ('["C:\\tmp"]', ["C:\\tmp"])):
+            self.assertEqual(read(f"tags: {raw}")["tags"], items, raw)
 
 
 if __name__ == "__main__":

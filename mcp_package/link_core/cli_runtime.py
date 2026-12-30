@@ -1,6 +1,8 @@
 """Text rendering helpers for Link setup-oriented CLI commands."""
 from __future__ import annotations
 
+import contextlib
+import sys
 from collections.abc import Mapping, Sequence
 
 from .mcp_verify import display_command
@@ -432,12 +434,15 @@ def render_onboard_text(payload: Mapping[str, object]) -> tuple[int, str]:
                     lines.append(f"  Make memory automatic (recommended): {connection.get('hooks_command')}")
                 if restart_hint:
                     lines.append(f"  After writing: {restart_hint}")
-            elif state == "updated":
+            elif state.startswith("updated"):  # "updated · hooks updated" once hooks are in
                 runtime = connection.get("mcp_runtime") if isinstance(connection.get("mcp_runtime"), Mapping) else {}
                 if runtime.get("provisioned"):
                     lines.append("  MCP runtime: provisioned ~/.link-mcp-venv so the agent can start Link's MCP server.")
                 if restart_hint:
-                    lines.append(f"  Restart: {restart_hint}")
+                    lines.append(f"  {restart_hint}")
+                session_hooks = connection.get("session_hooks")
+                if isinstance(session_hooks, Mapping) and session_hooks.get("trust_hint"):
+                    lines.append(f"  To do: {session_hooks['trust_hint']}")
             elif state == "failed":
                 write_status = connection.get("write") if isinstance(connection.get("write"), Mapping) else {}
                 lines.append(f"  Error: {write_status.get('message') or 'could not write config'}")
@@ -599,6 +604,7 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
             "To give day-one recall real project context, seed allowlisted repo docs: "
             f"{display_command(['lnk', 'seed', '.', target])} (source-backed, no durable memory).",
             "Save durable memory only after the user explicitly approves it.",
+            _suggest_hint(target),
         ])
         return 0, "\n".join(lines)
 
@@ -628,6 +634,9 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
                 if outside else ""
             )
             lines.append(f"{number}. {label}: {item.get('text')}{warning}")
+            if item.get("quote"):
+                lines.append(f"   the user said: \"{item.get('quote')}\"" + (
+                    "" if item.get("quote_found") else " [Link could not check this: ask them]"))
             lines.append(f"   yes -> {item.get('command')}")
     backlog = payload.get("backlog") if isinstance(payload.get("backlog"), Mapping) else {}
     if backlog.get("backlog"):
@@ -645,5 +654,31 @@ def render_session_start_hook_text(payload: Mapping[str, object]) -> tuple[int, 
         "Use this brief before asking the user to repeat durable context. "
         f"For task-specific context: {display_command(['lnk', 'query', '<topic>', target, '--budget', 'micro'])} "
         "or the Link MCP recall tool. Save durable memory only after explicit user approval.",
+        _suggest_hint(target),
     ])
     return 0, "\n".join(lines)
+
+
+def _suggest_hint(target: object) -> str:
+    """Said once in every session, because no list of words catches every correction."""
+    command = display_command(["lnk", "suggest", "<the rule>", str(target), "--quote", "<their exact words>"])
+    return (
+        "When the user corrects you or states a rule that should outlive the task, suggest it then, beside the work: "
+        f"{command} (or MCP admin action=suggest). Link checks the quote and they approve it later. "
+        "Not for a request that is only about the work at hand."
+    )
+
+
+def printable_streams() -> None:
+    """Never fail a command over a character the terminal cannot show.
+
+    Memories and quotes hold whatever the person typed. A Windows terminal on
+    a legacy code page raised on the first arrow or emoji, after the work was
+    done. It keeps its encoding and shows "?" for what it lacks. (Hooks speak
+    UTF-8 instead: tool_hooks.use_utf8_streams.)
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(OSError, ValueError):
+                reconfigure(errors="replace")

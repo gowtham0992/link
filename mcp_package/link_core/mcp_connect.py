@@ -87,6 +87,15 @@ AGENT_CONFIGS: tuple[AgentMcpConfig, ...] = (
         extra_entry_keys=(("source", "custom"),),
     ),
     AgentMcpConfig(
+        name="opencode",
+        display_name="OpenCode",
+        aliases=("opencode", "open-code"),
+        default_config="~/.config/opencode/opencode.json",
+        config_format="opencode-json",
+        top_key="mcp",
+        restart_hint="Restart OpenCode, then ask: is Link ready?",
+    ),
+    AgentMcpConfig(
         name="vscode",
         display_name="VS Code",
         aliases=("vscode", "vs-code", "visual-studio-code"),
@@ -161,12 +170,16 @@ def _agent_by_name(agent: str) -> AgentMcpConfig:
 
 def _config_path(default_config: str, override: str | None) -> Path:
     path = Path(override).expanduser() if override else agent_home_path(default_config)
+    if not override and path.suffix == ".json" and not path.exists() and path.with_suffix(".jsonc").exists():
+        path = path.with_suffix(".jsonc")  # OpenCode reads either; edit the one the person has
     if not path.is_absolute():
         path = (Path.cwd() / path).resolve()
     return path
 
 
 def _server_config(config: AgentMcpConfig, python_cmd: str, wiki_dir: Path) -> dict[str, object]:
+    if config.config_format == "opencode-json":  # one command list, and a type of its own
+        return {"type": "local", "command": [python_cmd, *_codex_args(wiki_dir)]}
     server: dict[str, object] = {
         "command": python_cmd,
         "args": ["-m", "link_mcp", "--wiki", str(wiki_dir), "--surface", "slim"],
@@ -824,7 +837,10 @@ def read_agent_link_server(agent: str, config_path: str | None = None) -> dict[s
         server = payload.get(config.top_key, {}).get("link") if isinstance(payload, dict) else None
         if not isinstance(server, dict):
             return result
-        command = str(server.get("command") or "") or None
+        raw_command = server.get("command")
+        if isinstance(raw_command, list) and raw_command:  # OpenCode: the program and its arguments in one list
+            raw_command, server = raw_command[0], {**server, "args": raw_command[1:]}
+        command = str(raw_command or "") or None
         raw_args = server.get("args")
         args = [str(item) for item in raw_args] if isinstance(raw_args, list) else []
     if not command:
@@ -912,7 +928,7 @@ def build_mcp_connect_payload(
         "expected_version": expected_version,
         "config_path": str(path),
         "config_format": config.config_format,
-        "config": _json_config(config, resolved_python, wiki_dir) if config.config_format == "json" else None,
+        "config": _json_config(config, resolved_python, wiki_dir) if config.config_format != "codex-toml" else None,
         "snippet": snippet,
         "write": write_status,
         "next_actions": [

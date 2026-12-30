@@ -7,18 +7,22 @@ import re
 from pathlib import Path
 from collections.abc import Callable, Collection, Iterable, Mapping
 
+from .commit_pin import parse_pin
 from .files import atomic_write_text
 from .frontmatter import frontmatter_string, parse_frontmatter, update_frontmatter_fields
 from .log import utc_timestamp
 from .mcp_verify import display_command
 from .memory import (
+    _project_commit_pin,
     imported_memory_fingerprint,
     imported_memory_proposals,
+    memory_conflict_candidates,
     memory_records,
     normalize_project,
     proposal_fingerprint,
     propose_memories_from_text,
     slugify,
+    states_standing_rule,
 )
 from .security import (
     injected_instruction_warnings,
@@ -269,6 +273,7 @@ def write_session_capture(
     untrusted_inputs: list[str] | None = None,
     imported_memories: Iterable[Mapping[str, object]] | None = None,
     imported_from: str = "",
+    commit: str = "",
 ) -> dict[str, object]:
     """Persist proposal-only session notes under raw/memory-captures.
 
@@ -303,10 +308,16 @@ def write_session_capture(
         return value
 
     notes = redact(original_notes)
-    source_value = str(source or default_source).strip() or default_source
+    source_value = " ".join(str(source or "").split()) or default_source  # a label: one line
     source_value = redact(source_value)
     captured_at = timestamp or utc_timestamp()
     project_name = normalize_project(project)
+    # Agents without a session-end hook end through the CLI or MCP from the
+    # project's checkout: pin those too, when this is that project's checkout.
+    # An import was true wherever it was kept, not at this checkout.
+    if not parse_pin(commit) and project_name and not imported_from and imported_memories is None \
+            and source_type != "import":
+        commit = _project_commit_pin(project_name)
     capture_name = capture_title(
         notes,
         source_value,
@@ -327,8 +338,9 @@ def write_session_capture(
     # reads exactly what the hook mined — not the assistant's prose beneath.
     mined = (proposal_text or "").strip()
     mined_section = ""
-    if mined and mined != original_notes:
-        mined_section = f"\n## Proposal Source\n\nMemory is mined only from these (the user's own turns):\n\n{redact(mined)}\n"
+    if mined:
+        mined_section = ("\n## Proposal Source\n\nMemory is mined only from these (the user's own turns):\n\n"
+                         f"{_embedded(redact(mined))}\n")
 
     imported_section = ""
     if imported_memories is not None:
@@ -346,7 +358,7 @@ def write_session_capture(
 
     trail_section = ""
     if decision_trail:
-        safe_lines = [f"- {redact(str(line))}" for line in decision_trail]
+        safe_lines = [f"- {' '.join(redact(str(line)).split())}" for line in decision_trail]
         trail_section = "\n## How Link Read This Session\n\n" + "\n".join(safe_lines) + "\n"
 
     if password_hits and "password in prose" not in secret_warnings:
@@ -361,6 +373,8 @@ def write_session_capture(
     # proposals may carry words the user never said, so review says so.
     outside = sorted({str(item) for item in untrusted_inputs or [] if str(item) in {"web", "mcp"}})
     redacted_line += f'untrusted_inputs: "{", ".join(outside)}"\n' if outside else ""
+    # The commit the session's code was at: what its proposals were true at.
+    redacted_line += f'commit: "{frontmatter_string(commit)}"\n' if parse_pin(commit) else ""
 
     atomic_write_text(
         capture_path,
@@ -376,11 +390,11 @@ Captured locally for Link memory review. This raw note is proposal-only until th
 
 ## Source Input
 
-{source_value}
+{_embedded(source_value)}
 {trail_section}{mined_section}{imported_section}
 ## Notes
 
-{notes}
+{_embedded(notes)}
 """,
     )
     return {
@@ -394,6 +408,31 @@ Captured locally for Link memory review. This raw note is proposal-only until th
         "conversation": conversation,
         "refreshed": refreshed_capture is not None,
     }
+
+
+_SECTION_HEADING_RE = re.compile(r"^(\\*)(?=##[ \t])", re.MULTILINE)
+_ESCAPED_HEADING_RE = re.compile(r"^\\(\\*)(?=##[ \t])", re.MULTILINE)
+
+
+def _embedded(text: str) -> str:
+    """Someone's words, safe to put inside a capture file.
+
+    A capture is split at its `## ` headings, and a message can hold one of
+    its own: everything you said after "## Background" was lost, and an
+    agent's reply holding "## Imported Memories" was read as a suggestion
+    you had been quoted on. A bare carriage return is a line break to whoever
+    reads the file back, so it is one here too, before headings are looked for.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return _SECTION_HEADING_RE.sub(r"\\\1", text)
+
+
+def _capture_section(body: str, heading: str) -> str | None:
+    """One of the sections Link writes above the notes; never one the notes contain."""
+    notes = re.search(r"^## Notes[ \t]*$", body, flags=re.MULTILINE)
+    head = body[:notes.start()] if notes else body
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*$(.*?)(?=^## |\Z)", head, flags=re.MULTILINE | re.DOTALL)
+    return _ESCAPED_HEADING_RE.sub(r"\1", match.group(1).strip()) if match else None
 
 
 def resolve_capture_file(root: Path, capture: str, *, max_len: int | None = None) -> Path | None:
@@ -469,8 +508,9 @@ def resolve_capture_file(root: Path, capture: str, *, max_len: int | None = None
 def capture_notes_from_markdown(text: str) -> tuple[dict[str, object], str]:
     """Return capture frontmatter and the `## Notes` body when present."""
     meta, body = parse_frontmatter(text)
-    match = re.search(r"^## Notes\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    notes = match.group(1).strip() if match else body.strip()
+    # The last section Link writes: a heading further down is the notes' own.
+    match = re.search(r"^## Notes[ \t]*$(.*)\Z", body, flags=re.MULTILINE | re.DOTALL)
+    notes = _ESCAPED_HEADING_RE.sub(r"\1", match.group(1).strip()) if match else body.strip()
     return meta, notes
 
 
@@ -482,10 +522,10 @@ def capture_imported_memories(text: str) -> tuple[str, list[dict[str, object]]] 
     records would put words in front of the person that no agent wrote.
     """
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## Imported Memories\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "Imported Memories")
+    if section is None:
         return None
-    block = re.search(r"```json\s*\n(.*?)\n```", match.group(1), flags=re.DOTALL)
+    block = re.search(r"```json\s*\n(.*?)\n```", section, flags=re.DOTALL)
     try:
         data = json.loads(block.group(1)) if block else {}
     except json.JSONDecodeError:
@@ -541,10 +581,9 @@ def capture_proposal_source(text: str) -> str | None:
     assistant's prose is never re-attributed as the user's preference.
     """
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## Proposal Source\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "Proposal Source")
+    if section is None:
         return None
-    section = match.group(1).strip()
     # Drop the leading explanatory sentence Link writes above the turns.
     section = re.sub(
         r"^Memory is mined only from these \(the user's own turns\):\s*",
@@ -556,14 +595,111 @@ def capture_proposal_source(text: str) -> str | None:
 def capture_decision_trail(text: str) -> list[str]:
     """Return the `## How Link Read This Session` bullet lines when present."""
     _, body = parse_frontmatter(text)
-    match = re.search(r"^## How Link Read This Session\s*(.*?)(?=^## |\Z)", body, flags=re.MULTILINE | re.DOTALL)
-    if not match:
+    section = _capture_section(body, "How Link Read This Session")
+    if section is None:
         return []
     return [
         line.lstrip("- ").strip()
-        for line in match.group(1).strip().splitlines()
+        for line in section.splitlines()
         if line.strip().startswith("-")
     ]
+
+
+def _no_embedding(_texts: list[str]) -> list[list[float]]:
+    return []
+
+
+def contradicting_proposal(
+    proposal: Mapping[str, object], others: Iterable[Mapping[str, object]], *, project: str = "",
+) -> str:
+    """The title of another proposal in the same capture that says the opposite, or ""."""
+    pretend = [
+        {"name": f"proposal-{position}", "title": other.get("title"), "tldr": other.get("memory"), "status": "active",
+         "memory_type": other.get("memory_type"), "scope": other.get("scope"), "project": other.get("project") or project}
+        for position, other in enumerate(others) if other is not proposal
+    ]
+    found = memory_conflict_candidates(
+        pretend, str(proposal.get("memory") or ""), str(proposal.get("title") or "") or None,
+        str(proposal.get("memory_type") or "note"), str(proposal.get("scope") or "user"),
+        project=str(proposal.get("project") or project or ""), limit=1, embedder=_no_embedding,
+    )
+    return str(found[0].get("title") or "") if found else ""
+
+
+def proposal_attention(
+    proposal: Mapping[str, object],
+    *,
+    records: Iterable[Mapping[str, object]],
+    meta: Mapping[str, object],
+    mined_from_user_turns: bool,
+    project: str = "",
+    others: Iterable[Mapping[str, object]] = (),
+) -> list[dict[str, str]]:
+    """Why a proposal deserves a real look before it is accepted.
+
+    Approval only protects anything while people read what they approve. So
+    the proposals that can do harm are named, and the rest are routine: a
+    routine proposal is something you said, in words that make it a standing
+    rule, that contradicts nothing you have already approved and nothing else
+    in the same session. Accepting routine ones in one go still saves nothing
+    you did not click on; it just keeps the reading for the ones that need it.
+
+    Lexical checks only, no model load: the inbox reads this on every refresh.
+    """
+    reasons: list[dict[str, str]] = []
+    memory = str(proposal.get("memory") or "")
+    title = str(proposal.get("title") or "")
+    labels = proposal.get("injection_warnings")
+    injection = [str(label) for label in labels] if isinstance(labels, list) and labels \
+        else injected_instruction_warnings(f"{title}\n{memory}")
+    if injection:
+        reasons.append({"kind": "injection",
+                        "detail": "reads like an injected instruction: " + ", ".join(injection)})
+    text = f"{title}\n{memory}"
+    if "[redacted-secret]" in text or secret_value_warnings(text):
+        # A memory with a hole where a secret was is rarely the memory meant.
+        reasons.append({"kind": "secret",
+                        "detail": "had a secret-looking value, now redacted: check it still says something"})
+    origin = str(proposal.get("origin") or "").strip()
+    if origin:
+        reasons.append({"kind": "read", "detail": f"from {origin}, not something you said"})
+    elif str(meta.get("source_type") or "").strip().lower() == "import":
+        reasons.append({"kind": "read", "detail": "from an imported file, not something you said"})
+    elif not mined_from_user_turns:
+        # Notes an agent wrote about the session ("the user prefers ..."), or
+        # a transcript saved whole: nothing shows these are your own words.
+        untrusted = str(meta.get("untrusted_inputs") or "").strip()
+        reasons.append({"kind": "read", "detail":
+                        f"the session read {untrusted} content and this may be from it" if untrusted
+                        else "from session notes, not from messages you typed"})
+    quote = str(proposal.get("quote") or "")
+    if quote and not proposal.get("quote_found"):
+        reasons.append({"kind": "unchecked", "detail": "your agent says you said this; Link could not check it"})
+    elif quote:
+        # Even word for word: a true fragment can say what the whole did not.
+        reasons.append({"kind": "worded", "detail": "suggested by your agent: check it says what you meant"})
+    if not reasons:
+        if str(proposal.get("memory_type") or "") == "procedure":
+            reasons.append({"kind": "unsure", "detail": "steps found in the session: check they are a recipe you reuse"})
+        elif not states_standing_rule(memory):
+            reasons.append({"kind": "unsure", "detail": "may be about one moment, not a rule to keep"})
+    conflicts = memory_conflict_candidates(
+        records, memory, title or None,
+        str(proposal.get("memory_type") or "note"),
+        str(proposal.get("scope") or "user"),
+        project=str(proposal.get("project") or project or ""),
+        limit=1, embedder=_no_embedding,
+    )
+    if conflicts:
+        other = conflicts[0]
+        reasons.append({"kind": "conflict",
+                        "detail": f"contradicts \u201c{other.get('title') or other.get('name')}\u201d",
+                        "memory": str(other.get("name") or "")})
+    # You said one thing, then the other: which you meant is not a guess to make.
+    other_title = contradicting_proposal(proposal, others, project=project)
+    if other_title:
+        reasons.append({"kind": "conflict", "detail": f"the same session also says \u201c{other_title}\u201d"})
+    return reasons
 
 
 def capture_proposal_selection(
@@ -718,6 +854,10 @@ def memory_provenance(selection: Mapping[str, object], *, home: Path | None = No
             except (OSError, ValueError):
                 pass
             fields["origin"] = f"file:{path}"
+    # Said in a session on that commit: the claim was true there, whenever it
+    # is accepted.
+    if parse_pin(meta.get("commit")) and not origin:
+        fields["commit"] = str(meta.get("commit")).strip()
     evidence = " ".join(str(proposal.get("evidence") or "").split())
     memory = " ".join(str(proposal.get("memory") or "").split())
     unsafe = bool(injected_instruction_warnings(evidence) or secret_value_warnings(evidence)
@@ -763,7 +903,13 @@ def redact_capture_file(
     replacement: str = "[redacted-secret]",
     max_capture_len: int | None = None,
 ) -> dict[str, object]:
-    """Redact secret-looking values from a saved raw capture."""
+    """Redact secret-looking values from a saved raw capture.
+
+    The replacement lands among words kept as the person's own, and an agent
+    can choose it, so it is a marker, never a sentence or a line break.
+    """
+    if not re.fullmatch(r"\S{1,40}", replacement):
+        raise ValueError("the replacement must be one word of at most 40 characters, such as [redacted-secret]")
     root = root.expanduser().resolve()
     capture_path = resolve_capture_file(root, capture, max_len=max_capture_len)
     if capture_path is None:
@@ -919,6 +1065,7 @@ def dedup_pending_captures(
 def cli_capture_commands(rel_path: str, command_target: str | Path = ".") -> dict[str, str]:
     return {
         "accept": display_command(["lnk", "accept-capture", str(rel_path), str(command_target), "--index", "1"]),
+        "accept_routine": display_command(["lnk", "accept-capture", str(rel_path), str(command_target), "--routine"]),
         "redact": display_command(["lnk", "redact-capture", str(rel_path), str(command_target)]),
         "delete": display_command(["lnk", "delete-capture", str(rel_path), str(command_target), "--confirm"]),
     }
@@ -950,10 +1097,11 @@ def capture_records(
     dismissed = set(load_dismissed_fingerprints(root))
     # What is already memory, so a proposal accepted earlier from a capture
     # shows as saved instead of looking like it still waits.
+    saved_memories = list(memory_records(root / "wiki")) if (root / "wiki").is_dir() else []
     saved_fingerprints = {
         proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
-        for record in memory_records(root / "wiki")
-    } if (root / "wiki").is_dir() else set()
+        for record in saved_memories
+    }
     records: list[dict[str, object]] = []
     for path in sorted(capture_dir.rglob("*.md")):
         if path.name.startswith("."):
@@ -1014,7 +1162,9 @@ def capture_records(
         proposal_items: list[object] = proposals_obj if isinstance(proposals_obj, list) else []
         proposal_previews: list[dict[str, object]] = []
         saved_count = 0
+        routine_count = 0
         saved_titles: set[str] = set()
+        from_user = capture_proposal_source(text) is not None
         for position, proposal in enumerate(proposal_items, start=1):
             if not isinstance(proposal, dict):
                 continue
@@ -1022,6 +1172,12 @@ def capture_records(
             saved_count += saved
             if saved:
                 saved_titles.add(str(proposal.get("title") or ""))
+            attention = [] if saved else proposal_attention(
+                proposal, records=saved_memories, meta=meta,
+                mined_from_user_turns=from_user, project=capture_project,
+                others=[item for item in proposal_items if isinstance(item, dict)],
+            )
+            routine_count += not saved and not attention
             if position > preview_cap:
                 continue
             preview_text, _, _ = redact_secret_values(str(proposal.get("memory") or ""))
@@ -1034,6 +1190,9 @@ def capture_records(
                 "confidence": str(proposal.get("confidence") or ""),
                 "injection_warnings": injected_instruction_warnings(
                     f"{proposal.get('title') or ''}\n{proposal.get('memory') or ''}"),
+                "attention": attention,
+                **({"quote": redact_secret_values(str(proposal["quote"]))[0][:400],
+                    "quote_found": bool(proposal.get("quote_found"))} if proposal.get("quote") else {}),
             })
         # One accepted by --index is no longer held back from anything.
         held_imports = [item for item in held_imports if item["title"] not in saved_titles]
@@ -1051,11 +1210,16 @@ def capture_records(
             "proposal_count": len(proposal_items),
             "saved_count": saved_count,
             "remaining_count": len(proposal_items) - saved_count,
+            # Unsaved proposals that you said and that contradict nothing:
+            # `accept-capture --routine` takes exactly these.
+            "routine_count": routine_count,
             "proposals": proposal_previews,
             "decision_trail": capture_decision_trail(text),
             "untrusted_inputs": [part.strip() for part in str(meta.get("untrusted_inputs") or "").split(",")
                                  if part.strip()],
-            "mined_from_user_turns": capture_proposal_source(text) is not None,
+            "mined_from_user_turns": from_user,
+            # Written by the session-end hook, not saved by the person.
+            "automatic": bool(str(meta.get("conversation") or "").strip()),
             "commands": command_builder(rel),
         })
     records.sort(key=lambda item: (str(item["date_captured"]), str(item["path"])), reverse=True)
@@ -1082,6 +1246,8 @@ def capture_inbox(
     )
     return {
         "count": len(captures),
+        "routine_count": sum(count for capture in captures
+                             if isinstance(count := capture.get("routine_count"), int)),
         "warning_count": sum(1 for capture in captures if capture["warning_count"]),
         "read_warning_count": len(read_warnings),
         "read_warnings": read_warnings,
@@ -1147,9 +1313,14 @@ def render_capture_inbox_text(payload: dict[str, object]) -> str:
         for preview in previews:
             if not isinstance(preview, dict):
                 continue
-            flags = [str(label) for label in preview.get("injection_warnings") or []]
-            mark = "saved" if preview.get("saved") else ("reads like an injected instruction" if flags else "")
+            attention_obj = preview.get("attention")
+            attention_list = attention_obj if isinstance(attention_obj, list) else []
+            details = [str(item.get("detail")) for item in attention_list if isinstance(item, dict)]
+            mark = "saved" if preview.get("saved") else ("look first: " + "; ".join(details) if details else "")
             lines.append(f"     {preview.get('index')}. {preview.get('memory')}" + (f"  [{mark}]" if mark else ""))
+            if preview.get("quote") and not preview.get("saved"):
+                lines.append(f"        You said: \u201c{preview.get('quote')}\u201d" if preview.get("quote_found")
+                             else f"        Your agent quotes you, unchecked: \u201c{preview.get('quote')}\u201d")
         if isinstance(total, int) and total > len(previews):
             lines.append(f"     … and {total - len(previews)} more (--proposals {min(total, 50)} lists them)")
         held_obj = capture.get("held_imports")
@@ -1161,7 +1332,15 @@ def render_capture_inbox_text(payload: dict[str, object]) -> str:
                     lines.append(f"     - {item.get('title')}")
             if len(held_list) > 10:
                 lines.append(f"     … and {len(held_list) - 10} more")
-        lines.append(f"   Accept: {commands.get('accept')}")
+        routine = capture.get("routine_count")
+        if isinstance(routine, int) and routine and isinstance(remaining, int) and remaining \
+                and commands.get("accept_routine"):
+            lines.append(f"   Routine: {routine} of {remaining} — your standing rules, and contradict nothing: "
+                         f"{commands.get('accept_routine')}")
+        if total == 0:
+            lines.append("   Nothing in it reads as memory.")
+        else:
+            lines.append(f"   Accept: {commands.get('accept')}")
         if secret_warnings:
             lines.append(f"   Redact: {commands.get('redact')}")
         lines.append(f"   Delete: {commands.get('delete')}")
@@ -1181,7 +1360,11 @@ def render_accept_capture_text(payload: dict[str, object], *, target: object = "
         if isinstance(conflict_candidates, list) and conflict_candidates:
             first = conflict_candidates[0]
             if isinstance(first, dict):
-                return 1, f"Conflict candidate: {first.get('title')} ({first.get('path')})"
+                lines = [f"Contradicts a memory you approved: {first.get('title')} ({first.get('path')})"]
+                if len(conflict_candidates) == 1:
+                    lines.append("  Replace the old one (archived, with a pointer to this):  add --replace")
+                lines.append("  Keep both live:  add --allow-conflict")
+                return 1, "\n".join(lines)
         return 1, "Capture proposal was not accepted."
 
     result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
@@ -1193,6 +1376,8 @@ def render_accept_capture_text(payload: dict[str, object], *, target: object = "
     ]
     if result.get("project"):
         lines.append(f"Project: {result.get('project')}")
+    if payload.get("replaced"):
+        lines.append(f"Replaced: {payload.get('replaced')} (archived, with a pointer to this memory)")
     if payload.get("capture_cleared"):
         lines.append("Capture cleared from the inbox — nothing left to review in it.")
     if payload.get("reviewed"):
@@ -1329,7 +1514,13 @@ def capture_review_summary(
         project=project,
         commands_for=commands_for,
     )
-    captures = payload["captures"] if isinstance(payload.get("captures"), list) else []
+    listed = payload["captures"] if isinstance(payload.get("captures"), list) else []
+    # A session capture with nothing left to decide is not a thing to review.
+    # (The inbox still lists it; `dedup-captures` clears it.)
+    captures = [
+        item for item in listed
+        if item.get("remaining_count") or item.get("warning_count") or not item.get("automatic")
+    ]
     return {
         "count": len(captures),
         "warning_count": int(payload.get("warning_count") or 0),

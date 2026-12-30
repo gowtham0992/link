@@ -57,6 +57,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -248,12 +249,17 @@ from link_core.cli_memory import (
     render_set_memory_visibility_text as _core_render_set_memory_visibility_text,
     render_update_memory_text as _core_render_update_memory_text,
 )
+from link_core.commit_pin import commit_pin as _core_commit_pin, commits_since as _core_commits_since
+from link_core.provenance import detect_repo_root as _core_detect_repo_root
 from link_core.capture import (
     capture_accept_memory_args as _core_capture_accept_memory_args,
     record_memory_provenance as _core_record_memory_provenance,
     capture_accept_payload as _core_capture_accept_payload,
     capture_inbox as _core_capture_inbox,
     capture_proposal_selection as _core_capture_proposal_selection,
+    capture_proposal_source as _core_capture_proposal_source,
+    contradicting_proposal as _core_contradicting_proposal,
+    proposal_attention as _core_proposal_attention,
     capture_records as _core_capture_records,
     capture_proposal_fingerprints as _core_capture_proposal_fingerprints,
     capture_review_summary as _core_capture_review_summary,
@@ -293,12 +299,21 @@ from link_core.handoff import (
 from link_core.importers import (
     collect_import_units as _core_collect_import_units,
 )
+from link_core.agent_instructions import INSTRUCTIONS_TEMPLATE as _core_instructions_template
 from link_core.agent_instructions import (
     instruction_file_status as _core_instruction_file_status,
     migrate_codex_instructions as _core_migrate_codex_instructions,
     refresh_instruction_file as _core_refresh_instruction_file,
 )
 from link_core.tool_events import render_reply as _core_render_reply
+from link_core.cli_runtime import printable_streams as _core_printable_streams
+from link_core.suggest import (
+    render_suggest_nudge as _core_render_suggest_nudge,
+    render_suggestion as _core_render_suggestion,
+    sounds_like_correction as _core_sounds_like_correction,
+    suggest_memory as _core_suggest_memory,
+)
+from link_core.transcripts import session_transcripts as _core_session_transcripts
 from link_core.folder_trust import (
     set_folder_trust as _core_set_folder_trust,
     untrusted_folders as _core_untrusted_folders,
@@ -317,6 +332,7 @@ from link_core.tool_hooks import (
     wrap_for_delivery as _core_wrap_for_delivery,
 )
 from link_core.usage import (
+    FORGOTTEN as _core_forgotten,
     load_usage as _core_load_usage,
     record_delivery as _core_record_delivery,
     memory_receipts as _core_memory_receipts,
@@ -449,6 +465,7 @@ from link_core.version import (
 )
 from link_core.cli_style import (
     style_cli_text as _core_style_cli_text,
+    terminal_text as _core_terminal_text,
 )
 from link_core.status import (
     link_status as _core_link_status,
@@ -485,7 +502,7 @@ def _missing_wiki_error(wiki_dir: Path) -> int:
     print(
         "Point Link at your workspace (for example: "
         f"{_display_command(['lnk', 'status', str(Path.home() / 'link')])}) "
-        f"or create one here with {_display_command(['lnk', 'init', '.'])}.",
+        f"or create one here: {_display_command(['lnk', 'init', '.'])}",
         file=sys.stderr,
     )
     return 1
@@ -573,7 +590,7 @@ def _emit_json_or_text(
 
 
 def _print_text(text: object) -> None:
-    print(_core_style_cli_text(str(text)))
+    print(_core_style_cli_text(_core_terminal_text(str(text))))
 
 
 def _recent_memories(records: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -1387,9 +1404,9 @@ def _stale_instructions(target: Path, wiki_dir: Path, repo_dir: Path, *, json_ou
         where = f"{finding['file']}:{finding['line']}" if finding.get("line") else str(finding["file"])
         label = {"stale": "stale", "budget": "too long" if finding.get("severity") == "truncated" else "long",
                  "contradiction": "contradicts"}.get(str(finding["kind"]), str(finding["kind"]))
-        print(f"{where}  [{label}] {finding['reason']}")
+        print(_core_terminal_text(f"{where}  [{label}] {finding['reason']}"))
         if finding["kind"] == "contradiction":
-            print(f"    {finding.get('text', '')}\n    vs {finding.get('other_text', '')}")
+            print(_core_terminal_text(f"    {finding.get('text', '')}\n    vs {finding.get('other_text', '')}"))
     names = ", ".join(sorted({str(f["path"]) for f in files})[:6]) + (" ..." if len(files) > 6 else "")
     if not report["findings"]:
         print(f"No problems in {len(files)} instruction files ({names}).")
@@ -1451,7 +1468,7 @@ def compile_memories(
     else:
         if dry_run:
             diff = plan_diff(plan)
-            print(diff if diff else "No changes.")
+            print(_core_terminal_text(diff if diff else "No changes."))
         else:
             for change in changes:
                 print(f"{change['action']:7} {change['path']}")
@@ -1505,7 +1522,7 @@ def _stale_wiki(root: Path, *, json_output: bool) -> int:
         if label != current:
             print(f"\n{label}:")
             current = label
-        print(f"  {finding['page']}: {finding['evidence']}")
+        print(_core_terminal_text(f"  {finding['page']}: {finding['evidence']}"))
         if finding.get("other"):
             print(f"    and {finding['other']}")
     print("\nRe-read the changed sources and refresh the pages that cite them; nothing was rewritten.")
@@ -1686,7 +1703,7 @@ def _stale_imports(wiki_dir: Path, *, json_output: bool) -> int:
         if label != current:
             print(f"\n{label}:")
             current = label
-        print(f"  {finding['name']}: {finding['evidence']}")
+        print(_core_terminal_text(f"  {finding['name']}: {finding['evidence']}"))
         name = str(finding["name"])
         if finding.get("now"):
             print("    Replace it: " + _display_command(
@@ -1751,6 +1768,22 @@ def folder(
     lines += [f"  {item}" + ("   <- you are here" if item == here else "") for item in folders]
     lines.append("Trust one again: " + _display_command(["lnk", "folder", "--trusted", "<folder>", str(target)]))
     _print_text("\n".join(lines))
+    return 0
+
+
+def checkup(repo: Path = Path("."), *, every_project: bool = False, limit: int = 20, json_output: bool = False) -> int:
+    """What agents already remember here, and what is wrong with it. No workspace needed; reads only."""
+    from link_core.checkup import render_checkup_text, run_checkup
+
+    folder = repo.expanduser().resolve()
+    if not folder.is_dir():
+        print(f"lnk checkup: {folder} is not a folder", file=sys.stderr)
+        return 2
+    report = run_checkup(_core_detect_repo_root(folder) or folder, every_project=every_project)
+    if json_output:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        _print_text(render_checkup_text(report, limit=max(1, limit)))
     return 0
 
 
@@ -1833,9 +1866,9 @@ def stale(target: Path, *, repo: Path = Path("."), json_output: bool = False, in
         }, indent=2, ensure_ascii=False))
         return 1 if flagged else 0
     for entry in flagged:
-        print(entry["name"] or entry["path"])
+        print(_core_terminal_text(entry["name"] or entry["path"]))
         for line in entry["lines"]:  # type: ignore[union-attr]
-            print(f"  {line}")
+            print(_core_terminal_text(f"  {line}"))
     if not flagged:
         print(f"No stale repository references in {checked} active memories ({repo_dir}).")
         return 0
@@ -1992,6 +2025,9 @@ def receipt(target: Path, *, sessions: int = 3, json_output: bool = False) -> in
         if used_list:
             lines.append("  Memories your agent was given:")
             for used in used_list:  # type: ignore[union-attr]
+                if used["name"] == _core_forgotten:
+                    lines.append(f"    - a memory you have since forgotten x{used['times']}")
+                    continue
                 label = used.get("title") or used.get("name")
                 gone = "" if used.get("exists") else " (no longer in the store)"
                 lines.append(f"    - {label} [{used['name']}] x{used['times']}{gone}")
@@ -2163,6 +2199,35 @@ def propose_memories(
     return code
 
 
+def suggest(
+    target: Path, memory: str, quote: str, *, memory_type: str = "preference",
+    project: str = "", title: str = "", json_output: bool = False,
+) -> int:
+    """An agent's suggestion, checked against what the user typed; saves nothing."""
+    target = target.expanduser().resolve()
+    wiki_dir = _resolve_wiki_dir(target)
+    if not wiki_dir.exists():
+        return _missing_wiki_error(wiki_dir)
+    root = _resolve_link_root(target)
+    marked = _core_untrusted_parent(root, Path.cwd())
+    if marked:
+        print(_core_untrusted_notice(marked), file=sys.stderr)
+        return 1
+    own, recent = _core_session_transcripts()
+    payload = _core_suggest_memory(
+        root, memory, quote, records=_memory_records(wiki_dir), memory_type=memory_type,
+        project=project, title=title, own_transcripts=own, recent_transcripts=recent,
+    )
+    if payload["suggested"]:
+        _append_log(wiki_dir, _utc_timestamp(), "suggest", f"Suggested a memory for review at {payload['capture']}",
+                    [f"Quote found in the session: {'yes' if payload['quote_found'] else 'could not check'}"])
+    if json_output:
+        print(json.dumps(payload, indent=2))
+    else:
+        _print_text(_core_render_suggestion(payload))
+    return 0 if payload["suggested"] else 1
+
+
 def capture_session(
     target: Path,
     source_input: str,
@@ -2243,6 +2308,7 @@ def session_end(
     exclude_fingerprints: Collection[str] = (),
     json_output: bool = False,
     untrusted_inputs: list[str] | None = None,
+    commit: str = "",
 ) -> int:
     target = target.expanduser().resolve()
     root = _resolve_link_root(target)
@@ -2268,6 +2334,7 @@ def session_end(
         decision_trail=decision_trail,
         conversation_id=conversation_id,
         untrusted_inputs=untrusted_inputs,
+        commit=commit,
     )
     rel_path = str(capture_record["path"])
     # The raw capture keeps the full session for review context, but memory
@@ -2385,11 +2452,16 @@ def _clear_capture_if_handled(root: Path, wiki_dir: Path, capture_path: object, 
 def _accept_capture_all(
     target: Path, root: Path, wiki_dir: Path, capture: str,
     *, project: str | None, json_output: bool, keep_pending: bool = False,
+    routine_only: bool = False,
 ) -> int:
     """Accept every proposal in one capture; duplicates, conflicts and
     injection-shaped proposals are skipped and reported, never forced.
     Accepting is the person's review: each saved memory is marked reviewed
-    unless they asked to keep it pending."""
+    unless they asked to keep it pending.
+
+    `routine_only` also leaves anything that came from something an agent
+    read (another agent's store, an imported file, outside content) for a
+    look of its own, so one keystroke only ever saves what you said."""
     try:
         selection = _core_capture_proposal_selection(
             root, capture, index=1, project=project,
@@ -2413,11 +2485,32 @@ def _accept_capture_all(
         _core_proposal_fingerprint(str(record.get("tldr") or record.get("snippet") or ""))
         for record in _memory_records(wiki_dir)
     }
+    capture_meta = selection.get("meta") if isinstance(selection.get("meta"), dict) else {}
+    try:
+        capture_text = Path(str(selection.get("capture_path"))).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        capture_text = ""
+    from_user = _core_capture_proposal_source(capture_text) is not None
+    live_records = _memory_records(wiki_dir)
     for position, proposal in enumerate(items, start=1):
         # Accepted earlier from this capture (or saved some other way): done,
         # not a duplicate that needs a decision.
         if _core_proposal_fingerprint(_core_memory_summary_line(str(proposal.get("memory") or ""))) in saved_before:
             already += 1
+            continue
+        if routine_only:
+            attention = _core_proposal_attention(
+                proposal, records=live_records, meta=capture_meta,
+                mined_from_user_turns=from_user, project=str(selection.get("project") or ""), others=items,
+            )
+            if attention:
+                skipped.append({"index": position, "title": str(proposal.get("title") or ""),
+                                "reason": "; ".join(item["detail"] for item in attention)})
+                continue
+        said_both = _core_contradicting_proposal(proposal, items, project=str(selection.get("project") or ""))
+        if said_both:
+            skipped.append({"index": position, "title": str(proposal.get("title") or ""),
+                            "reason": f"the same session also says \u201c{said_both}\u201d"})
             continue
         # One keystroke must never turn an injection-shaped proposal into
         # memory: it waits for a look and an --index accept, like a conflict.
@@ -2511,15 +2604,23 @@ def accept_capture(
     accept_all: bool = False,
     keep_pending: bool = False,
     json_output: bool = False,
+    routine: bool = False,
+    replace: bool = False,
 ) -> int:
     target = target.expanduser().resolve()
     root = _resolve_link_root(target)
     wiki_dir = _resolve_wiki_dir(target)
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
-    if accept_all:
+    if replace and (accept_all or routine):
+        # Which memory a proposal retires is a call made one proposal at a
+        # time, after reading both.
+        print("--replace works on one proposal: use it with --index N, not --all or --routine", file=sys.stderr)
+        return 1
+    if accept_all or routine:
         return _accept_capture_all(target, root, wiki_dir, capture, project=project,
-                                   json_output=json_output, keep_pending=keep_pending)
+                                   json_output=json_output, keep_pending=keep_pending,
+                                   routine_only=routine)
     try:
         selection = _core_capture_proposal_selection(
             root,
@@ -2572,12 +2673,47 @@ def accept_capture(
         tags=memory_args["tags"] if isinstance(memory_args["tags"], str) else None,
         source=str(memory_args["source"]),
         allow_duplicate=allow_duplicate,
-        allow_conflict=allow_conflict,
+        # --replace asks to retire what this contradicts: find it first,
+        # instead of letting --allow-conflict save both live.
+        allow_conflict=allow_conflict and not replace,
         project=str(memory_args["project"]),
         trigger=str(memory_args.get("trigger") or "") or None,
         context=str(memory_args.get("context") or "") or None,
     )
+    replaced = ""
+    candidates = result.get("conflict_candidates")
+    if replace and result.get("conflict") and isinstance(candidates, list) and len(candidates) == 1:
+        # The proposal revises one memory: the old claim is archived with
+        # lineage instead of being left live beside the new one. More than
+        # one candidate is a call --replace cannot make for you.
+        replaced = str(candidates[0].get("name") or "")
+        try:
+            result = _write_memory_page(
+                target,
+                str(memory_args["text"]),
+                title=str(memory_args["title"]),
+                memory_type=str(memory_args["memory_type"]),
+                scope=str(memory_args["scope"]),
+                visibility=str(memory_args["visibility"] or "") or None,
+                tags=memory_args["tags"] if isinstance(memory_args["tags"], str) else None,
+                source=str(memory_args["source"]),
+                allow_duplicate=allow_duplicate,
+                allow_conflict=False,
+                project=str(memory_args["project"]),
+                trigger=str(memory_args.get("trigger") or "") or None,
+                context=str(memory_args.get("context") or "") or None,
+                supersedes=replaced,
+            )
+        except ValueError as exc:
+            # An enforced rule is retired on purpose, never as a side effect.
+            print(str(exc), file=sys.stderr)
+            return 1
+    elif replace and result.get("conflict") and isinstance(candidates, list) and len(candidates) > 1:
+        print(f"--replace retires one memory, and this contradicts {len(candidates)}: "
+              "archive the ones it replaces (lnk archive-memory NAME), then accept it again", file=sys.stderr)
     payload = _core_capture_accept_payload(selection, result)
+    if replaced and result.get("created"):
+        payload["replaced"] = replaced
     if result.get("created"):
         payload["provenance"] = _core_record_memory_provenance(root, str(result.get("path") or ""), selection)
         payload["reviewed"] = False if keep_pending else _review_accepted_memory(target, str(result.get("name")))
@@ -3204,6 +3340,10 @@ def explain_memory(target: Path, identifier: str, json_output: bool = False) -> 
     except ValueError as exc:
         print(f"Could not explain memory: {exc}", file=sys.stderr)
         return 1
+    provenance = explanation.get("provenance")
+    if isinstance(provenance, dict) and provenance.get("commit"):
+        # Read from the checkout you are in; another repository cannot say.
+        provenance["commits_since"] = _core_commits_since(provenance["commit"], _core_detect_repo_root())
 
     if json_output:
         print(json.dumps(explanation, indent=2))
@@ -3597,7 +3737,7 @@ def _hook_project_dir(hook_event: dict[str, object]) -> str:
     return _core_hook_project_dir(hook_event)
 
 
-def _emit_session_start(text: str, emit: str) -> None:
+def _emit_session_start(text: str, emit: str, *, instructions: bool = False) -> None:
     """The session-start brief in the envelope each agent reads (plain text for the rest)."""
     if emit == "cursor":
         print(json.dumps({"additional_context": text}))
@@ -3607,6 +3747,11 @@ def _emit_session_start(text: str, emit: str) -> None:
         print(json.dumps({"additionalContext": text}))
     elif emit == "antigravity":
         print(json.dumps({"injectSteps": [{"systemMessage": text}]}))
+    elif emit == "opencode":
+        # OpenCode gets Link's instructions here rather than in a file: a global
+        # AGENTS.md of Link's would stop it reading ~/.claude/CLAUDE.md, the person's.
+        # Link's plugin adds them only when no file it loaded already has them.
+        print(json.dumps({"brief": text, "instructions": _core_instructions_template.strip() if instructions else ""}))
     else:
         print(text)
 
@@ -3667,7 +3812,7 @@ def _hook_session_start(
     # the budget keeps it under the size some hosts silently drop.
     delivery_id = _core_new_delivery_id()
     text, cut = _core_wrap_for_delivery(text, delivery_id)
-    _emit_session_start(text, emit)
+    _emit_session_start(text, emit, instructions=True)
     # The push path most sessions start from; it was never recorded, so the
     # receipt and "never retrieved" counts missed every hook-delivered brief.
     relevant_obj = brief_payload.get("relevant_memories")
@@ -3775,10 +3920,12 @@ def _hook_session_end(
     except OSError:
         pass
     project_name = project
-    if not project_name:
-        project_dir = _hook_project_dir(hook_event)
-        if project_dir:
-            project_name = _default_project(Path(project_dir))
+    project_dir = _hook_project_dir(hook_event)
+    if not project_name and project_dir:
+        project_name = _default_project(Path(project_dir))
+    # What the session's claims were true at; read now, while HEAD is still
+    # the commit the session worked on.
+    session_commit = _core_commit_pin(_core_detect_repo_root(Path(project_dir))) if project_dir else ""
     # Only store a capture when the user's turns produced memory-worthy
     # candidates; otherwise every session would add review-inbox noise.
     wiki_dir = _resolve_wiki_dir(target)
@@ -3852,6 +3999,7 @@ def _hook_session_end(
         conversation_id=conversation_id,
         exclude_fingerprints=dismissed | set(pending),
         untrusted_inputs=untrusted,
+        commit=session_commit,
     )
     if code == 0:
         try:
@@ -3895,6 +4043,15 @@ def _hook_prompt_check(target: Path, hook_event: dict[str, object], project: str
     # the handoff should suggest itself.
     if _core_switch_intent(prompt):
         print(_core_render_switch_nudge())
+        return 0
+    # A correction: the agent in the session can tell a standing rule from a
+    # request for today, so remind it, once per stretch of work, that it can ask.
+    if _core_sounds_like_correction(prompt):
+        root = _resolve_link_root(target)
+        key = f"suggest:{hook_event.get('session_id') or ''}"
+        if not _core_recently_guarded(root, key):
+            _core_note_guarded(root, key)
+            print(_core_render_suggest_nudge(_display_command(["lnk", "suggest"]), shlex.quote(str(root))))
     return 0
 
 
@@ -3927,6 +4084,8 @@ def _pending_approvals(target: Path, wiki_dir: Path, captures: Mapping[str, obje
                 "kind": "proposal",
                 "text": _clip(str(proposal.get("memory") or proposal.get("title") or ""), 200),
                 "untrusted": list(capture.get("untrusted_inputs") or []),
+                "quote": _clip(str(proposal.get("quote") or ""), 200),
+                "quote_found": bool(proposal.get("quote_found")),
                 "command": _display_command(
                     ["lnk", "accept-capture", str(capture.get("path")), str(root), "--index", str(index)]
                 ),
@@ -3992,7 +4151,10 @@ def run_agent_hook(
     explain: bool = False,
 ) -> int:
     """Run an installed agent session hook; never fail the agent session."""
+    from link_core.tool_hooks import use_utf8_streams
+
     target = target.expanduser().resolve()
+    use_utf8_streams()
     hook_event = _read_hook_stdin()
     try:
         if event in {"session-start", "session-end", "prompt-check", "post-tool"}:
@@ -4444,6 +4606,7 @@ def _import_unit_proposals(
 # wrote for them: setup points at these when Link has not reviewed them yet.
 AGENT_OWN_MEMORY = (
     ("kiro", "Kiro", lambda label: True),
+    ("claude-mem", "claude-mem", lambda label: True),
     ("claude-code", "Claude Code", lambda label: "auto-memory" in label),
     ("codex", "Codex", lambda label: label.endswith("MEMORY.md")),
 )
@@ -4626,7 +4789,7 @@ def handoffs(target: Path, *, clear: str | None = None, json_output: bool = Fals
         return 0
     if not pending:
         _print_text("No pending handoffs. Write one before switching agents: "
-                    + _display_command(["lnk", "handoff", "'where I left off'", str(root)]))
+                    + _display_command(["lnk", "handoff", "where I left off", str(root)]))
         return 0
     _print_text(f"Pending handoffs ({len(pending)}):\n")
     for item in pending:
@@ -4820,7 +4983,7 @@ def setup(
         elif not skipped:
             _print_text(
                 "No agent configs detected (looked for Claude Code, Codex, Cursor, "
-                "Windsurf, Zed, Kiro, Gemini CLI). Setting up the workspace; connect "
+                "Windsurf, Zed, Kiro, Gemini CLI, OpenCode). Setting up the workspace; connect "
                 "an agent later with: lnk onboard --agent <name> --write --hooks\n"
             )
     code = onboard(
@@ -5529,7 +5692,7 @@ def try_link(
 # proof, onboard) are excluded on purpose: they must act where they are told.
 _WORKSPACE_COMMANDS = {
     "remember", "recall", "recipes", "query", "query-link", "brief", "start",
-    "session-end", "end", "propose-memories", "capture-session",
+    "session-end", "end", "suggest", "propose-memories", "capture-session",
     "capture-inbox", "accept-capture", "redact-capture", "delete-capture",
     "dedup-captures", "update-memory", "set-memory-visibility", "enforce", "approve",
     "memory-inbox", "memory-log",
@@ -5541,6 +5704,12 @@ _WORKSPACE_COMMANDS = {
     "compliance-export", "migrate", "rebuild-index", "rebuild-backlinks", "stale", "receipt",
     "verify-mcp", "connect", "compile", "folder",
 }
+
+
+def _is_link_workspace(folder: Path) -> bool:
+    """A folder with Link's wiki in it, not just any repository with a wiki/ of its own."""
+    wiki = folder / "wiki"
+    return any((wiki / name).exists() for name in ("memories", "_link_schema.json", "_backlinks.json"))
 
 
 def _default_workspace() -> Path:
@@ -5580,7 +5749,7 @@ def _apply_default_workspace(args) -> None:
         return
     if getattr(args, "target", None) != ".":
         return
-    if (Path.cwd() / "wiki").exists():
+    if _is_link_workspace(Path.cwd()):
         return
     workspace = _default_workspace()
     if (workspace / "wiki").exists():
@@ -5599,6 +5768,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("LINK_SEMANTIC_SURFACE", "cli")
     # A bare `lnk` is most people's first keystroke — greet, don't error.
     effective_argv = sys.argv[1:] if argv is None else argv
+    _core_printable_streams()
     if not effective_argv:
         _print_text("\n".join([
             "Link — local, source-backed memory for AI agents.",
@@ -5653,6 +5823,7 @@ def main(argv: list[str] | None = None) -> int:
             "import-obsidian": import_obsidian,
             "remember": remember,
             "propose-memories": propose_memories,
+            "suggest": suggest,
             "capture-session": capture_session,
             "session-end": session_end,
             "capture-inbox": capture_inbox,
@@ -5687,6 +5858,7 @@ def main(argv: list[str] | None = None) -> int:
             "rebuild-index": rebuild_index,
             "rebuild-backlinks": rebuild_backlinks,
             "stale": stale,
+            "checkup": checkup,
             "folder": folder,
             "compile": compile_memories,
             "receipt": receipt,
@@ -5701,6 +5873,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
         return 2
+    except BrokenPipeError:  # `lnk ... | head`: the reader has what it wanted
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+    except OSError as exc:  # a read-only folder, a full disk: say which, not a traceback
+        print(f"Link could not finish: {exc.strerror or exc}{f': {exc.filename}' if exc.filename else ''}", file=sys.stderr)
+        return 1
     finally:
         _core_set_link_command_override(None)
 

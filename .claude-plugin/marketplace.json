@@ -1,0 +1,16 @@
+{
+  "name": "link-memory",
+  "description": "Link: local memory for coding agents that you review before it is saved.",
+  "owner": {
+    "name": "Gowtham Sarveswaran",
+    "url": "https://github.com/gowtham0992"
+  },
+  "plugins": [
+    {
+      "name": "link",
+      "source": "./plugins/link",
+      "description": "Memory you review: sessions start with what you decided, and nothing is saved until you say yes.",
+      "category": "productivity"
+    }
+  ]
+}

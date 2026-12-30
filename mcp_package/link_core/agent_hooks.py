@@ -49,7 +49,17 @@ GUARD_TIMEOUT_SECONDS = 10
 TOOL_HOOK_TIMEOUT_SECONDS = 10
 # Claude Code's tools, then Devin CLI's: Devin runs the hooks in
 # ~/.claude/settings.json by default, with its own tool names.
-PRE_TOOL_MATCHER = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch"
+# Then Link's own MCP tools that can approve, change or delete a memory. Names
+# only, no pattern: a matcher with one is matched another way.
+_MCP_REVIEW_TOOLS = (
+    "review", "admin", "remember", "review_memory", "accept_capture", "archive_memory", "restore_memory",
+    "forget_memory", "update_memory", "set_memory_visibility", "remember_memory",
+)
+PRE_TOOL_MATCHER = "|".join([
+    "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|exec|read|write|edit|apply_patch",
+    *(f"mcp__link__{tool}" for tool in _MCP_REVIEW_TOOLS),
+    *(f"mcp__plugin_link_link__{tool}" for tool in _MCP_REVIEW_TOOLS[:3]),
+])
 POST_TOOL_MATCHER = "Read|Edit|Write|MultiEdit"
 
 _HOOK_SCRIPT_MARKERS = ("link.py", "link_hook.py")
@@ -102,6 +112,7 @@ class AgentHookConfig:
     # migrates agent profiles): Link then updates its entries where they stand.
     migrates_to_triggers: bool = False
     restart_hint: str = "Restart the agent; new sessions will start with the Link memory brief."
+    trust_hint: str = ""  # said when the hooks changed and the agent will not run them until approved
 
 
 HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
@@ -122,12 +133,15 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         aliases=("codex",),
         default_settings="~/.codex/hooks.json",
         end_event=None,
-        pre_tool=(("PreToolUse", "Bash|apply_patch"),),
+        guard_event="UserPromptSubmit",
+        pre_tool=(("PreToolUse", "|".join(["Bash|apply_patch", *(f"mcp__link__{tool}" for tool in _MCP_REVIEW_TOOLS)])),),
         pre_tool_emit="codex",
         restart_hint=(
             "Restart Codex and approve the hooks when Codex asks you to trust them (/hooks); "
             "new sessions will then start with the Link memory brief."
         ),
+        trust_hint="Codex skips new and changed hooks until you approve them, and your rules with them: "
+                   "open Codex, run /hooks and approve Link's.",
     ),
     AgentHookConfig(
         name="cursor",
@@ -228,6 +242,25 @@ HOOK_AGENT_CONFIGS: tuple[AgentHookConfig, ...] = (
         pre_tool_emit="kiro-agent",
         migrates_to_triggers=True,
         restart_hint="",  # Kiro's own hint covers both files
+    ),
+    AgentHookConfig(
+        name="opencode",
+        display_name="OpenCode",
+        aliases=("opencode", "open-code"),
+        # A plugin, not a hooks file: OpenCode loads every .js file in this folder.
+        default_settings="~/.config/opencode/plugins/link.js",
+        schema="plugin",
+        end_event=None,
+        start_event="At session start",
+        start_matcher=None,
+        guard_event="Each message",
+        pre_tool=(("Before each tool call", None),),
+        pre_tool_emit="opencode",
+        post_tool_event="After each tool call",
+        restart_hint=(
+            "Restart OpenCode; new sessions will start with the Link memory brief. Its first start with a plugin "
+            "can take a few minutes: OpenCode downloads its own plugin packages (about 60 MB), once."
+        ),
     ),
     AgentHookConfig(
         name="windsurf",
@@ -335,6 +368,8 @@ def remove_link_hooks(path: Path, agent: str, *, write: bool) -> dict[str, objec
                                  "found": [], "removed": False}
     if config is None or not path.exists():
         return result
+    if config.schema == "plugin":
+        return _remove_plugin(path, result, write=write)
     try:
         current = _read_json_file(path)
     except json.JSONDecodeError as exc:
@@ -391,6 +426,51 @@ def remove_link_hooks(path: Path, agent: str, *, write: bool) -> dict[str, objec
         return result
     result["removed"] = True
     return result
+
+
+def _plugin_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _remove_plugin(path: Path, result: dict[str, object], *, write: bool) -> dict[str, object]:
+    """Delete Link's OpenCode plugin file; a file of the same name that Link did not write stays."""
+    from .opencode_plugin import is_link_plugin
+
+    text = _plugin_text(path)
+    if text is None or not is_link_plugin(text):
+        if text is not None:
+            result["error"] = f"{path} was not written by Link; left as it is"
+        return result
+    result["found"] = ["plugin"]
+    if write:
+        try:
+            path.unlink()
+        except OSError as exc:
+            result["error"] = f"{exc}; delete {path} by hand"
+            return result
+        result["removed"] = True
+    return result
+
+
+def _write_plugin(path: Path, source: str) -> None:
+    from .files import atomic_write_text
+    from .opencode_plugin import is_link_plugin
+
+    current = _plugin_text(path) if path.exists() else ""
+    if current is None or (current and not is_link_plugin(current)):
+        raise ValueError(f"{path} exists and was not written by Link; move it, then connect again")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(path, source)
+
+
+def _plugin_source(python_cmd: str, runtime_script: Path, target: Path) -> str:
+    from .opencode_plugin import plugin_commands, plugin_source
+
+    fast = runtime_script.parent / _FAST_HOOK_SCRIPT
+    return plugin_source(plugin_commands(python_cmd, runtime_script, fast if fast.is_file() else None, target))
 
 
 def _only_links(settings: Mapping[str, object], config: AgentHookConfig) -> bool:
@@ -657,6 +737,13 @@ def hooks_write_problems(agent: str, settings_path: str | None = None) -> list[s
                 for other in (_find_hook_agent(name) for name in config.companions) if other is not None]
     problems: list[str] = []
     for each, path in targets:
+        if each.schema == "plugin":
+            from .opencode_plugin import is_link_plugin
+
+            text = _plugin_text(path) if path.exists() else ""
+            if text is None or (text and not is_link_plugin(text)):
+                problems.append(f"{path} exists and was not written by Link")
+            continue
         try:
             current = _read_json_file(path)
         except json.JSONDecodeError as exc:
@@ -691,11 +778,17 @@ def build_agent_hooks_payload(
     config = _hook_agent_by_name(agent)
     path = _settings_path(config.default_settings, settings_path)
     plan = _event_plan(config, python_cmd, runtime_script, target)
+    plugin = _plugin_source(python_cmd, runtime_script, target) if config.schema == "plugin" else ""
     write_status: dict[str, object] = {"requested": write, "ok": False, "message": "preview only"}
     if write:
         try:
-            _write_hooks(path, config, plan)
-            write_status = {"requested": True, "ok": True, "message": f"updated {path}"}
+            before = path.read_bytes() if path.exists() else b""
+            if plugin:
+                _write_plugin(path, plugin)
+            else:
+                _write_hooks(path, config, plan)
+            write_status = {"requested": True, "ok": True, "message": f"updated {path}",
+                            "changed": path.read_bytes() != before}
         except Exception as exc:
             write_status = {"requested": True, "ok": False, "message": str(exc)}
 
@@ -751,10 +844,11 @@ def build_agent_hooks_payload(
         "target": str(target),
         "settings_path": str(path),
         "events": entry_commands,
-        "snippet": _hooks_snippet(config, plan),
+        "snippet": plugin or _hooks_snippet(config, plan),
         "write": write_status,
         "behavior": behavior,
         "restart_hint": config.restart_hint,
+        "trust_hint": config.trust_hint if write_status.get("changed") else "",
         "companions": companions,
     }
 
@@ -810,6 +904,9 @@ HARNESS_TEXT_PREFIXES = (
     "This session is being continued from a previous conversation",
 )
 _SYSTEM_REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
+# Text the person pasted: an article, a log, someone's email. They sent it,
+# but they did not say it. An unclosed block runs to the end of the message.
+_PASTED_RE = re.compile(r"<pasted_content\b[^>]*>.*?(?:</pasted_content\b[^>]*>|\Z)", re.DOTALL)
 
 
 def _harness_reason(entry: dict[str, object], text: str) -> str | None:
@@ -830,6 +927,45 @@ def _harness_reason(entry: dict[str, object], text: str) -> str | None:
         if stripped.startswith(prefix):
             return f"harness text ({prefix.strip('<>[')})"
     return None
+
+
+def _as_message_entry(entry: dict[str, object]) -> dict[str, object]:
+    """A message typed while the agent was working, in the shape of any other.
+
+    Claude Code stores it as an attachment. People correct an agent at just
+    that moment, so it counts as their turn; the same attachment also carries
+    task notifications and messages from other sessions, which do not.
+    """
+    attachment = entry.get("attachment")
+    if entry.get("type") != "attachment" or not isinstance(attachment, dict):
+        return entry
+    origin = attachment.get("origin")
+    if (attachment.get("type") != "queued_command" or attachment.get("commandMode") != "prompt"
+            or attachment.get("isMeta") or not isinstance(origin, dict) or origin.get("kind") != "human"):
+        return entry
+    return {**entry, "type": "user", "message": {"content": attachment.get("prompt")}}
+
+
+def strip_unsaid(text: str) -> str:
+    """A typed message without what was pasted or injected into it; '' when it carries Link's own output."""
+    text = _PASTED_RE.sub("\n", _SYSTEM_REMINDER_RE.sub("", text)).strip()
+    return "" if any(marker in text for marker in LINK_ECHO_MARKERS) else text
+
+
+def transcript_user_text(entry: dict[str, object]) -> str:
+    """What the person typed in this transcript entry, or an empty string."""
+    entry = _as_message_entry(entry)
+    message = entry.get("message")
+    if entry.get("type") != "user" or entry.get("isMeta") or not isinstance(message, dict):
+        return ""
+    if _harness_reason(entry, ""):
+        return ""
+    kept: list[str] = []
+    for block in _content_blocks(message.get("content")):
+        if _harness_reason(entry, block) and _SYSTEM_REMINDER_RE.sub("", block).strip():
+            return ""
+        kept.append(strip_unsaid(block))
+    return strip_unsaid("\n".join(text for text in kept if text))
 
 
 def extract_transcript_text(
@@ -871,6 +1007,7 @@ def extract_transcript_text(
             continue
         if not isinstance(entry, dict) or entry.get("isMeta"):
             continue
+        entry = _as_message_entry(entry)
         if entry.get("type") not in role_set:
             continue
         message = entry.get("message")
