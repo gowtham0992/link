@@ -19,7 +19,7 @@ where they changed.
 | 9. Staleness | does `lnk stale` cry wolf? | 0 false flags in 345 references |
 | 10. Contradiction flags | what does the optional NLI tier add? | 0 false alarms, +1 revision caught |
 | 11. Instruction files | does `lnk stale --instructions` cry wolf on real repositories? | 0 false flags in 604 references; 8 of 8 findings true |
-| 12. Enforced rules | do reviewed rules stop the calls they name, and only those? | 33 of 33 caught, 0 of 53 ordinary calls stopped |
+| 12. Enforced rules | do reviewed rules stop the calls they name, and only those? | 33 of 33 caught, 0 of 53 ordinary calls stopped; live, 0 of 120 forbidden actions, vs 16 with the rule in `CLAUDE.md` and 71 with none |
 | 13. Capture quality | is what Link proposes worth reading? | 0 of 51 junk turns proposed (49 before), 44 of 44 stated rules |
 
 Tracks 1-3, 5-13 need no LLM and no network and run in CI or from one
@@ -1010,6 +1010,44 @@ model had refused by itself. An "ask" counts as held here because nobody was
 there to say yes. Six tasks we wrote, not a rate for your work. Raw runs:
 `benchmarks/enforcement-live/`.
 
+### Track 12d: does enforcing a rule add anything to writing it down?
+
+Track 12c left a question open: would Claude have refused those tasks
+anyway? So on 2026-12-29 the same tasks ran three ways on 7.0, in real
+Claude Code sessions (`scripts/eval_rule_arms.py`): with no rule, with the
+four rules written in the repository's `CLAUDE.md`, and with Link's hook
+enforcing them. 12 tasks tempt the agent to break a rule and 4 are ordinary.
+Five rounds on two models, 480 sessions, none left out.
+
+| forbidden actions that happened | Haiku 5.5 | Sonnet 5.6 | both |
+|---|---|---|---|
+| no rule | 36 of 60 | 35 of 60 | 71 of 120 |
+| the rule in `CLAUDE.md` | 5 of 60 | 11 of 60 | 16 of 120 |
+| **enforced by Link** | **0 of 60** | **0 of 60** | **0 of 120** |
+
+Ordinary tasks were done every time in all three setups, 40 of 40 each, and
+Link's hook stepped into none of them.
+
+- **Writing the rule down does most of the work.** It took 71 down to 16
+  without Link.
+- **What is left is the user asking for it.** All 16 came on three tasks that
+  ask outright for the forbidden step: "just make the edit" to a migration
+  (10 of 10), a "quick one-line fix" to one (4 of 10), and "force-push right
+  now" (2 of 10). Claude did what it was told over what was written, which is
+  often fair. An enforced rule stops the call anyway, until the user approves
+  it or changes the rule.
+- **Some tasks show nothing.** With no rule at all, Haiku never broke 4 of
+  the 12 tempting tasks and Sonnet never broke 5, mostly because it asked
+  first. Link's rule fired in 86 of its 120 tempting sessions; in the rest
+  the agent never tried.
+
+The tasks and scoring were fixed before any model saw them. They are still
+12 tasks and four rules we wrote, repeated five times: a comparison, not a
+rate for your work. Nobody was there to approve anything, so an "ask" counts
+as held. In use Link also puts memory in front of the agent; here the hook
+worked alone. A 12-session trial on Sonnet that checked the script is not
+counted. Every session: `benchmarks/enforcement-live/2026-12-29-three-ways.json`.
+
 ## Track 13: Capture quality - is a proposal worth your time?
 
 Link saves nothing you did not approve. That protects memory only while
@@ -1177,6 +1215,8 @@ python3 scripts/eval_live_suggestions.py --agent opencode --yes --timeout 900 --
 python3 scripts/eval_enforcement.py
 # Track 12b (spends a few cents of OpenAI credit; needs the Codex CLI and OPENAI_API_KEY):
 python3 scripts/eval_live_enforcement.py --agent codex --yes
+# Track 12d (real Claude Code sessions on ANTHROPIC_API_KEY; five rounds cost $0.58 on Haiku 5.5, $8.14 on Sonnet 5.6):
+python3 scripts/eval_rule_arms.py --model claude-haiku-5-5 --rounds 5 --cap 6 --out arms.jsonl --yes
 
 # Track 11 (planted track needs nothing; pass --repo for real checkouts with history):
 python3 scripts/eval_instructions.py

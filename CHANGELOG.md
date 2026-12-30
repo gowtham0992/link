@@ -125,6 +125,11 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   Sonnet 5.6 and 10 of 28 with Haiku 5.5. All of it, with every judgment,
   is in `benchmarks/RESULTS.md`; `scripts/eval_fresh_suggestions.py` runs
   the new messages.
+- **What enforcement adds to writing a rule down.** The same 12 tempting
+  tasks, five rounds on Haiku 5.5 and on Sonnet 5.6: the forbidden thing
+  happened in 71 of 120 sessions with no rule, 16 with the rule in
+  `CLAUDE.md`, and 0 with Link enforcing it; Link stopped none of the
+  ordinary work. `scripts/eval_rule_arms.py`, track 12d.
 
 ### Fixed
 
